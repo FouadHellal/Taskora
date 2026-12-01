@@ -2022,6 +2022,7 @@ const nl: Dict = {
   "A small agent installed next to the controller sends the data to Taskora. Nothing to open on the client network; the Omada keys stay on site.": "Een kleine agent naast de controller stuurt de gegevens naar Taskora. Niets openzetten op het netwerk van de klant; de Omada-sleutels blijven ter plaatse.",
   "Direct connection": "Directe verbinding",
   "Taskora calls the controller itself: it must be reachable from the Taskora server (VPN, port forward or Omada cloud-based controller).": "Taskora roept de controller zelf aan: die moet bereikbaar zijn vanaf de Taskora-server (VPN, port forwarding of Omada-cloudcontroller).",
+  "Default (dd/mm/yyyy)": "Standaard (dd/mm/jjjj)",
 };
 
 export default nl;

@@ -52,17 +52,17 @@ describe('translate', () => {
 describe('date settings', () => {
   const d = new Date(2026, 10, 5, 14, 30);
 
-  it('formats in English by default', () => {
-    expect(fmtDate(d)).toBe('05 Nov 2026');
-    expect(fmtDateTime(d)).toBe('05 Nov 2026 14:30');
+  it('formats dd/mm/yyyy by default (Autotask style)', () => {
+    expect(fmtDate(d)).toBe('05/11/2026');
+    expect(fmtDateTime(d)).toBe('05/11/2026 14:30');
     expect(fmtDate(null)).toBe('—');
   });
 
-  it('uses the language locale when the format is auto', () => {
+  it('uses dd/mm/yyyy when the format is auto, and the language for relative times', () => {
     setDateConfig({ locale: 'fr', dateFormat: 'auto' });
-    expect(fmtDate(d)).toBe('05 nov. 2026');
+    expect(fmtDate(d)).toBe('05/11/2026');
     setDateConfig({ locale: 'de', dateFormat: 'auto' });
-    expect(fmtDate(d)).toBe('05 Nov. 2026');
+    expect(fmtDate(d)).toBe('05/11/2026');
     expect(fmtRelative(new Date(Date.now() - 3 * 86_400_000))).toBe('vor 3 Tagen');
   });
 
@@ -75,8 +75,8 @@ describe('date settings', () => {
     expect(fmtDate('2026-11-05')).toBe('2026-11-05');
     setDateConfig({ locale: 'de', dateFormat: 'dd.MM.yyyy' });
     expect(fmtDate(d)).toBe('05.11.2026');
-    // Unknown values fall back to the automatic format.
+    // Unknown values fall back to the default format.
     setDateConfig({ locale: 'en', dateFormat: 'bogus' });
-    expect(fmtDate(d)).toBe('05 Nov 2026');
+    expect(fmtDate(d)).toBe('05/11/2026');
   });
 });

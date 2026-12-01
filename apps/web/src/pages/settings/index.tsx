@@ -76,7 +76,7 @@ const CURRENCIES = [
 ] as const;
 
 const DATE_FORMATS = [
-  ['auto', 'Automatic (follows the language)'],
+  ['auto', 'Default (dd/mm/yyyy)'],
   ['dd/MM/yyyy', '31/12/2026'],
   ['MM/dd/yyyy', '12/31/2026'],
   ['yyyy-MM-dd', '2026-12-31'],
