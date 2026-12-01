@@ -175,6 +175,7 @@ export async function listTickets(app: FastifyInstance, req: FastifyRequest, que
       updatedAt: s.tickets.updatedAt,
       lastActivityAt: s.tickets.lastActivityAt,
       minutesWorked: sql<number>`(select coalesce(sum(duration_minutes),0)::int from time_entries te where te.ticket_id = ${s.tickets.id})`,
+      estimatedHours: s.tickets.estimatedHours,
     })
     .from(s.tickets)
     .innerJoin(s.companies, eq(s.companies.id, s.tickets.companyId))

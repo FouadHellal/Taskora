@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueries, useQuery, keepPreviousData } from '@tanstack/react-query';
-import { AlertTriangle, Flame, Inbox, Layers, Plus, UserX } from 'lucide-react';
+import { AlertTriangle, Columns3, Flame, Inbox, Layers, Plus, Rows3, UserX } from 'lucide-react';
 import { api, type Paginated } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useLookups } from '@/lib/lookups';
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { AssignToMeButton, ticketCols, type TicketRow } from '@/components/workspace/tickets';
 import { useOpenTicket } from '@/lib/open-ticket';
+import { TicketBoard } from '@/components/tickets/ticket-board';
 
 interface QueueStats {
   open: number;
@@ -63,9 +64,11 @@ export default function QueuesPage() {
   });
 
   const view = t.filters.view ?? '';
-  const { queue: _q, view: _v, ...restFilters } = t.filters;
+  const layout = t.filters.layout === 'board' ? 'board' : 'grid';
+  const { queue: _q, view: _v, layout: _l, ...restFilters } = t.filters;
   void _q;
   void _v;
+  void _l;
   const query = {
     page: t.page,
     pageSize: t.pageSize,
@@ -79,9 +82,12 @@ export default function QueuesPage() {
     slaState: view === 'breached' ? 'breached' : undefined,
     priorityIds: view === 'critical' ? criticalIds.join(',') : restFilters.priorityIds,
   };
+  // The board shows every open ticket of the view at once (up to 500).
+  const listQuery = layout === 'board' ? { ...query, page: 1, pageSize: 500 } : query;
+  const listKey = ['tickets', 'queue', listQuery];
   const list = useQuery({
-    queryKey: ['tickets', 'queue', query],
-    queryFn: () => api.get<Paginated<TicketRow>>('/tickets', query),
+    queryKey: listKey,
+    queryFn: () => api.get<Paginated<TicketRow>>('/tickets', listQuery),
     enabled: !!selected,
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
@@ -172,6 +178,23 @@ export default function QueuesPage() {
             </button>
           ))}
         </div>
+        <div className="inline-flex rounded-md border border-border-strong p-0.5" role="group" aria-label="Layout">
+          {(
+            [
+              ['grid', 'Grid', Rows3],
+              ['board', 'Board', Columns3],
+            ] as const
+          ).map(([k, label, Icon]) => (
+            <button
+              key={k}
+              aria-pressed={layout === k}
+              onClick={() => t.setFilter('layout', k === 'grid' ? null : k)}
+              className={cn('inline-flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-xs font-medium', layout === k ? 'bg-primary-soft text-primary' : 'text-muted hover:text-foreground')}
+            >
+              <Icon className="size-3.5" /> {label}
+            </button>
+          ))}
+        </div>
         <SearchInput value={t.q} onChange={t.setQ} placeholder={`Search in ${current?.name ?? 'queue'}…`} />
         <FilterSelect
           value={t.filters.priorityIds}
@@ -189,6 +212,15 @@ export default function QueuesPage() {
         )}
       </div>
       <div className="min-h-0 flex-1 bg-surface">
+        {layout === 'board' ? (
+          list.isLoading ? (
+            <div className="p-5">
+              <Skeleton className="h-64" />
+            </div>
+          ) : (
+            <TicketBoard tickets={selected ? (list.data?.data ?? []) : []} queryKey={listKey} canWrite={can('tickets.write')} onOpen={(id, e) => openTicket(id, e)} />
+          )
+        ) : (
         <DataTable
           className="h-full"
           columns={columns}
@@ -204,6 +236,7 @@ export default function QueuesPage() {
           rowClassName={(r) => (r.sla.overall === 'breached' ? 'shadow-[inset_3px_0_0_var(--danger)]' : undefined)}
           empty={<EmptyState icon={<Inbox />} title="Queue is clear" description="No open tickets match this view." />}
         />
+        )}
       </div>
     </div>
   );
