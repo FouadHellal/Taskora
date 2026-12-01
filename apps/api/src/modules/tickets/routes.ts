@@ -19,7 +19,7 @@ import { can, currentUser } from '../../lib/context.js';
 import { slaEventState } from '../../lib/business-time.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import { addTicketNote, createTicket, getTicketRow, updateTicket, type TicketRow } from './service.js';
-import { ticketLinkRoutes, ticketLinks } from './links.js';
+import { applyNewTicketLinks, newTicketLinksSchema, ticketLinkRoutes, ticketLinks } from './links.js';
 import { runTicketRules } from '../automation/engine.js';
 import { emitTicketEvent } from '../../lib/webhooks.js';
 import { enqueue } from '../../jobs/queue.js';
@@ -501,9 +501,11 @@ export async function ticketRoutes(app: FastifyInstance) {
 
   app.post('/tickets', { config: { perm: 'tickets.write' } }, async (req, reply) => {
     const input = ticketSchema.parse(req.body);
+    const links = newTicketLinksSchema.parse(req.body ?? {});
     const me = currentUser(req);
     const ticket = await app.db.transaction(async (tx) => {
       const t = await createTicket({ db: tx, userId: me.id }, input);
+      await applyNewTicketLinks(tx, t.id, links, me.id);
       await audit(tx, req, { action: 'create', entityType: 'ticket', entityId: t.id, summary: `${t.ticketNumber} ${t.title}` });
       return t;
     });

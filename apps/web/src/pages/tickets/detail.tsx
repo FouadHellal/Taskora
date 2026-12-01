@@ -63,6 +63,7 @@ import { AlertBanner, CopyButton, QuickAddRail, RecordTitleBar, RecordToolbar, T
 import { ChangesPanel } from '@/components/record/changes-panel';
 import { fillLiveLink } from '@/lib/live-links';
 import { SlaTimeline } from '@/components/tickets/sla-timeline';
+import { ReferencesCard } from '@/components/tickets/references-card';
 
 interface CiSummary {
   id: number;
@@ -646,6 +647,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             </CardBody>
           </Card>
           <ContractCard t={t} canWrite={canWrite} onChange={(patch) => update.mutate(patch)} />
+          <ReferencesCard t={t} canWrite={canWrite} onPatch={(p) => update.mutate(p)} />
           <Card>
             <CardHeader title="Dates & effort" />
             <CardBody>
@@ -1172,6 +1174,11 @@ function ContractCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: bo
         <SideSelect label="SLA policy" value={t.slaId} disabled={!canWrite} options={opts(lookups.data?.slaPolicies, t.slaId)} onChange={(v) => onChange({ slaId: v })} />
         <div className="rounded-md bg-surface-2 p-2.5">
           <SlaTimeline t={t} />
+          {canWrite && t.resolutionPlanDueAt && !t.resolutionPlanAt && !t.resolvedAt && (
+            <Button size="sm" className="mt-2 w-full" onClick={() => onChange({ resolutionPlanAt: new Date().toISOString() })}>
+              Mark resolution plan as given
+            </Button>
+          )}
         </div>
         {t.contractId && (
           <Link to={`/contracts/${t.contractId}`} className="block text-xs text-primary hover:underline">

@@ -9,13 +9,16 @@ import { opts, useLookups, userOpts } from '@/lib/lookups';
 import { fmtRelative } from '@/lib/utils';
 import { PageHeader } from '@/components/page';
 import { Button } from '@/components/ui/button';
-import { Input, Select, Textarea } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { Card, CardBody, CardHeader } from '@/components/ui/misc';
 import { FormField, FormGrid, handleFormError } from '@/components/form';
 import { EntityPicker } from '@/components/entity-picker';
 import { CustomFieldsEditor } from '@/components/custom-fields';
 import { StatusBadge } from '@/components/badges';
 import { openTicketWindow, TicketLink, useTicketWindowPreferred } from '@/lib/open-ticket';
+import { MultiEntityPicker, type PickedItem } from '@/components/multi-entity-picker';
+import { ImageTextarea } from '@/components/tickets/image-paste';
+import { AlertBanner } from '@/components/record';
 
 interface FormValues {
   title: string;
@@ -36,6 +39,13 @@ interface FormValues {
   dueAt: string;
   estimatedHours: string;
   customFields: Record<string, unknown>;
+  additionalContacts: PickedItem[];
+  additionalCis: PickedItem[];
+  secondaryResourceIds: string[];
+  primaryResourceRoleId: string;
+  externalTicketId: string;
+  documentationUrl: string;
+  folderUrl: string;
 }
 
 interface Template {
@@ -85,6 +95,13 @@ export default function NewTicketPage() {
       dueAt: '',
       estimatedHours: '',
       customFields: {},
+      additionalContacts: [],
+      additionalCis: [],
+      secondaryResourceIds: [],
+      primaryResourceRoleId: '',
+      externalTicketId: '',
+      documentationUrl: '',
+      folderUrl: '',
     },
   });
   const { register, control, watch, setValue, handleSubmit, setError, formState } = form;
@@ -94,6 +111,20 @@ export default function NewTicketPage() {
   const ticketTypeId = watch('ticketTypeId');
   const title = watch('title');
   const ciId = watch('configurationItemId');
+  const assignedUserId = watch('assignedUserId');
+  const secondaryIds = watch('secondaryResourceIds');
+
+  // Company and contact alerts ("ticket detail" alerts) are shown while the ticket is written.
+  const companyAlert = useQuery({
+    queryKey: ['company', companyId],
+    queryFn: () => api.get<{ name: string; alertTicketDetail: string | null }>(`/companies/${companyId}`),
+    enabled: !!companyId,
+  });
+  const contactAlert = useQuery({
+    queryKey: ['contact', contactId],
+    queryFn: () => api.get<{ firstName: string; lastName: string; alertTicketDetail: string | null }>(`/contacts/${contactId}`),
+    enabled: !!contactId,
+  });
 
   // Defaults from configuration once loaded.
   useEffect(() => {
@@ -167,6 +198,13 @@ export default function NewTicketPage() {
         dueAt: v.dueAt ? new Date(v.dueAt).toISOString() : null,
         estimatedHours: v.estimatedHours || null,
         customFields: v.customFields,
+        additionalContactIds: v.additionalContacts.map((c) => c.id),
+        additionalCiIds: v.additionalCis.map((c) => c.id),
+        secondaryResources: v.secondaryResourceIds.filter((id) => id !== v.assignedUserId).map((id) => ({ userId: Number(id) })),
+        primaryResourceRoleId: n(v.primaryResourceRoleId),
+        externalTicketId: v.externalTicketId || null,
+        documentationUrl: v.documentationUrl || null,
+        folderUrl: v.folderUrl || null,
       }),
     onSuccess: (t) => {
       toast.success(`Ticket ${t.ticketNumber} created`);
@@ -194,6 +232,10 @@ export default function NewTicketPage() {
           )
         }
       />
+      {companyId && companyAlert.data?.alertTicketDetail && <AlertBanner title={companyAlert.data.name}>{companyAlert.data.alertTicketDetail}</AlertBanner>}
+      {contactId && contactAlert.data?.alertTicketDetail && (
+        <AlertBanner title={`${contactAlert.data.firstName} ${contactAlert.data.lastName}`}>{contactAlert.data.alertTicketDetail}</AlertBanner>
+      )}
       <form onSubmit={handleSubmit((v) => create.mutate(v))} className="grid gap-4 p-5 xl:grid-cols-[1fr_340px]">
         <div className="space-y-4">
           <Card>
@@ -216,6 +258,8 @@ export default function NewTicketPage() {
                           setLabels({ company: o?.label });
                           setValue('contactId', null);
                           setValue('configurationItemId', null);
+                          setValue('additionalContacts', []);
+                          setValue('additionalCis', []);
                           setValue('locationId', null);
                           setValue('contractId', null);
                         }}
@@ -264,6 +308,42 @@ export default function NewTicketPage() {
                   />
                 </FormField>
               </FormGrid>
+              <FormGrid cols={2} className="mt-3">
+                <FormField label="Additional contacts" hint="Other people involved; they are linked to the ticket too">
+                  <Controller
+                    control={control}
+                    name="additionalContacts"
+                    render={({ field }) => (
+                      <MultiEntityPicker
+                        kind="contact"
+                        value={field.value}
+                        onChange={field.onChange}
+                        filter={{ companyId: companyId ?? undefined, active: 'true' }}
+                        disabled={!companyId}
+                        exclude={[contactId]}
+                        placeholder={companyId ? 'Add a contact…' : 'Select a company first'}
+                      />
+                    )}
+                  />
+                </FormField>
+                <FormField label="Additional configuration items" hint="Every other device, account or service this ticket touches">
+                  <Controller
+                    control={control}
+                    name="additionalCis"
+                    render={({ field }) => (
+                      <MultiEntityPicker
+                        kind="ci"
+                        value={field.value}
+                        onChange={field.onChange}
+                        filter={{ companyId: companyId ?? undefined }}
+                        disabled={!companyId}
+                        exclude={[ciId]}
+                        placeholder={companyId ? 'Add a CI…' : 'Select a company first'}
+                      />
+                    )}
+                  />
+                </FormField>
+              </FormGrid>
             </CardBody>
           </Card>
 
@@ -273,8 +353,14 @@ export default function NewTicketPage() {
               <FormField label="Title" required error={err('title')}>
                 <Input {...register('title', { required: 'Enter a title' })} placeholder="Short summary of the issue" aria-invalid={!!err('title')} />
               </FormField>
-              <FormField label="Description">
-                <Textarea rows={7} {...register('description')} placeholder="Symptoms, error messages, steps to reproduce, business impact…" />
+              <FormField label="Description" hint="Screenshots can be pasted in notes once the ticket exists.">
+                <Controller
+                  control={control}
+                  name="description"
+                  render={({ field }) => (
+                    <ImageTextarea rows={7} value={field.value} onValueChange={field.onChange} maxLength={50000} placeholder="Symptoms, error messages, steps to reproduce, business impact…" />
+                  )}
+                />
               </FormField>
               <FormGrid cols={3}>
                 <FormField label="Ticket type">
@@ -324,8 +410,50 @@ export default function NewTicketPage() {
                   <Select {...register('sourceId')} placeholder="—" options={opts(L?.sources)} />
                 </FormField>
               </FormGrid>
-              <FormField label="Assigned technician" hint="Leave empty to use the queue's default assignee">
-                <Select {...register('assignedUserId')} placeholder="Unassigned" options={userOpts(L?.users)} />
+              <FormGrid cols={2}>
+                <FormField label="Primary resource" hint="Empty: the queue's default assignee">
+                  <Select {...register('assignedUserId')} placeholder="Unassigned" options={userOpts(L?.users)} />
+                </FormField>
+                <FormField label="Role">
+                  <Select {...register('primaryResourceRoleId')} placeholder="—" options={opts(L?.resourceRoles)} disabled={!assignedUserId} />
+                </FormField>
+              </FormGrid>
+              <FormField label="Secondary resources">
+                <Controller
+                  control={control}
+                  name="secondaryResourceIds"
+                  render={({ field }) => (
+                    <div className="space-y-1.5">
+                      {field.value.length > 0 && (
+                        <ul className="flex flex-wrap gap-1">
+                          {field.value.map((id) => {
+                            const u = L?.users.find((x) => String(x.id) === id);
+                            const name = u ? `${u.firstName} ${u.lastName}` : `#${id}`;
+                            return (
+                              <li key={id} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-border bg-surface-2 py-0.5 pl-2 pr-0.5 text-[12px]">
+                                {name}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${name}`}
+                                  onClick={() => field.onChange(field.value.filter((x) => x !== id))}
+                                  className="flex size-6 items-center justify-center rounded text-subtle hover:bg-danger-soft hover:text-danger"
+                                >
+                                  ×
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      <Select
+                        value=""
+                        placeholder="Add a technician…"
+                        onChange={(e) => e.target.value && !field.value.includes(e.target.value) && field.onChange([...field.value, e.target.value])}
+                        options={userOpts(L?.users).filter((o) => String(o.value) !== assignedUserId && !secondaryIds.includes(String(o.value)))}
+                      />
+                    </div>
+                  )}
+                />
               </FormField>
               <FormField label="Contract" hint="Defaults to the company's default contract">
                 <Controller
@@ -350,6 +478,21 @@ export default function NewTicketPage() {
                   <Input type="number" step="0.25" min="0" {...register('estimatedHours')} />
                 </FormField>
               </FormGrid>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="References" />
+            <CardBody className="space-y-3">
+              <FormField label="External ticket ID" hint="The vendor's or client's own reference">
+                <Input {...register('externalTicketId')} maxLength={120} />
+              </FormField>
+              <FormField label="Documentation link" hint="IT Glue or wiki page for this issue" error={err('documentationUrl')}>
+                <Input type="url" {...register('documentationUrl')} placeholder="https://" maxLength={500} />
+              </FormField>
+              <FormField label="Ticket folder link" error={err('folderUrl')}>
+                <Input type="url" {...register('folderUrl')} placeholder="https://" maxLength={500} />
+              </FormField>
             </CardBody>
           </Card>
 

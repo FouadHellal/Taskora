@@ -100,6 +100,32 @@ describe('ticket links: additional CIs, contacts and secondary resources', () =>
     expect(fields.length).toBe(3);
   });
 
+  it('creates a ticket with additional CIs, contacts and secondary resources in one request', async () => {
+    const a = await ci('NEW-PC01');
+    const b = await ci('NEW-PC02');
+    const extra = await makeContact(admin, companyId, 'Karim', 'Saidi');
+    const r = await admin.post('/api/v1/tickets', {
+      title: 'Two PCs cannot reach the NAS',
+      companyId,
+      configurationItemId: a.id,
+      additionalCiIds: [a.id, b.id],
+      additionalContactIds: [extra.id],
+      secondaryResources: [{ userId: tech.userId }],
+      externalTicketId: 'VENDOR-42',
+    });
+    expect(r.status).toBe(201);
+    const t = (await admin.get(`/api/v1/tickets/${r.body.id}`)).body;
+    expect(t.additionalCis.map((c: any) => c.name)).toEqual(['NEW-PC02']);
+    expect(t.additionalContacts.map((c: any) => c.name)).toEqual(['Karim Saidi']);
+    expect(t.secondaryResources.map((c: any) => c.userId)).toEqual([tech.userId]);
+    expect(t.externalTicketId).toBe('VENDOR-42');
+    // A bad link rolls the whole creation back.
+    const before = (await admin.get('/api/v1/tickets?pageSize=1')).body.total;
+    const bad = await admin.post('/api/v1/tickets', { title: 'Rolled back', companyId, additionalCiIds: [999999] });
+    expect(bad.status).toBe(400);
+    expect((await admin.get('/api/v1/tickets?pageSize=1')).body.total).toBe(before);
+  });
+
   it('needs write permission to change links', async () => {
     const readOnly = await userClient(ctx, 'read_only').catch(() => null);
     if (!readOnly) return;

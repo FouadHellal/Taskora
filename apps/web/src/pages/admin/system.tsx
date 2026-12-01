@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { CI_CATEGORY } from '@taskora/shared';
 import { api } from '@/lib/api';
 import { opts, useLookups } from '@/lib/lookups';
+import { LIVE_LINK_PLACEHOLDERS } from '@/lib/live-links';
 import { fmtDate } from '@/lib/utils';
 import { PageHeader } from '@/components/page';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,8 @@ import { EntityPicker } from '@/components/entity-picker';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRow = { id: number } & Record<string, any>;
+
+const LIVE_LINK_LABELS: Record<string, string> = { ticket: 'Tickets', company: 'Companies', contact: 'Contacts', ci: 'Configuration items' };
 
 export default function SystemSettingsPage() {
   const [tab, setTab] = useTabParam('general');
@@ -39,6 +42,8 @@ export default function SystemSettingsPage() {
             <TabsTrigger value="work-types">Work types</TabsTrigger>
             <TabsTrigger value="billing-codes">Billing codes</TabsTrigger>
             <TabsTrigger value="ci-types">CI types</TabsTrigger>
+            <TabsTrigger value="roles">Resource roles</TabsTrigger>
+            <TabsTrigger value="live-links">LiveLinks</TabsTrigger>
             <TabsTrigger value="templates">Notification templates</TabsTrigger>
             <TabsTrigger value="health">Health</TabsTrigger>
           </TabsList>
@@ -125,6 +130,61 @@ export default function SystemSettingsPage() {
               fields={[
                 { name: 'name', label: 'Name', type: 'text', required: true },
                 { name: 'category', label: 'Category', type: 'select', options: CI_CATEGORY.values.map((v) => ({ value: v, label: CI_CATEGORY.labels[v] })) },
+                { name: 'isActive', label: 'Active', type: 'checkbox' },
+                { name: 'sortOrder', label: 'Sort order', type: 'number' },
+              ]}
+            />
+          </TabsContent>
+          <TabsContent value="roles" className="mt-4">
+            <SettingsTable<AnyRow>
+              title="Resource roles"
+              description="The role a technician plays on a ticket (primary or secondary resource), e.g. Network engineer or Field technician, with an optional hourly rate."
+              entityLabel="role"
+              endpoint="/settings/resource-roles"
+              canWrite
+              invalidate={inv}
+              defaults={{ name: '', hourlyRate: '', isActive: true, sortOrder: 0 }}
+              columns={[
+                { header: 'Name', cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
+                { header: 'Hourly rate', meta: { align: 'right' }, cell: ({ row }) => row.original.hourlyRate ?? '—' },
+                { header: 'Active', cell: ({ row }) => (row.original.isActive ? 'Yes' : 'No') },
+              ]}
+              fields={[
+                { name: 'name', label: 'Name', type: 'text', required: true },
+                { name: 'hourlyRate', label: 'Hourly rate', type: 'number', step: 0.01 },
+                { name: 'isActive', label: 'Active', type: 'checkbox' },
+                { name: 'sortOrder', label: 'Sort order', type: 'number' },
+              ]}
+            />
+          </TabsContent>
+          <TabsContent value="live-links" className="mt-4">
+            <SettingsTable<AnyRow>
+              title="LiveLinks"
+              description={
+                <>
+                  Links shown in the LiveLinks menu of tickets, companies, contacts and CIs. Use placeholders in double braces, for example{' '}
+                  <code className="font-mono">{'https://example.itglue.com/search?q={{companyName}}'}</code>. Available: ticket{' '}
+                  {LIVE_LINK_PLACEHOLDERS.ticket.join(', ')}; company {LIVE_LINK_PLACEHOLDERS.company.join(', ')}; contact {LIVE_LINK_PLACEHOLDERS.contact.join(', ')}; CI{' '}
+                  {LIVE_LINK_PLACEHOLDERS.ci.join(', ')}.
+                </>
+              }
+              entityLabel="LiveLink"
+              endpoint="/settings/live-links"
+              canWrite
+              dialogSize="lg"
+              invalidate={inv}
+              defaults={{ name: '', entityType: 'ticket', urlTemplate: 'https://', openInNewTab: true, isActive: true, sortOrder: 0 }}
+              columns={[
+                { header: 'Name', cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
+                { header: 'Shown on', cell: ({ row }) => <Badge>{LIVE_LINK_LABELS[row.original.entityType as string] ?? row.original.entityType}</Badge> },
+                { header: 'URL', cell: ({ row }) => <span className="break-all font-mono text-[12px] text-muted">{row.original.urlTemplate}</span> },
+                { header: 'Active', cell: ({ row }) => (row.original.isActive ? 'Yes' : 'No') },
+              ]}
+              fields={[
+                { name: 'name', label: 'Name', type: 'text', required: true },
+                { name: 'entityType', label: 'Shown on', type: 'select', options: Object.entries(LIVE_LINK_LABELS).map(([value, label]) => ({ value, label })) },
+                { name: 'urlTemplate', label: 'URL template', type: 'text', required: true, span: 2, mono: true, hint: 'Must start with https:// or http://' },
+                { name: 'openInNewTab', label: 'Open in a new tab', type: 'checkbox' },
                 { name: 'isActive', label: 'Active', type: 'checkbox' },
                 { name: 'sortOrder', label: 'Sort order', type: 'number' },
               ]}
