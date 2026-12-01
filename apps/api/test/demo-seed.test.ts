@@ -110,6 +110,17 @@ describe('demo seed', () => {
     expect(runs!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it('adds Autotask-style demo data: roles, LiveLinks, alerts and multi-CI tickets', async () => {
+    const db = ctx.db;
+    expect((await db.select().from(s.resourceRoles)).length).toBeGreaterThanOrEqual(3);
+    expect((await db.select().from(s.liveLinks)).length).toBeGreaterThanOrEqual(3);
+    expect((await db.select().from(s.ticketCis)).length).toBeGreaterThan(0);
+    expect((await db.select().from(s.ticketContacts)).length).toBeGreaterThan(0);
+    expect((await db.select().from(s.ticketResources)).length).toBeGreaterThan(0);
+    const alerts = await db.select({ a: s.companies.alertTicketDetail }).from(s.companies);
+    expect(alerts.some((r) => r.a)).toBe(true);
+  });
+
   it('refuses to run twice', async () => {
     await expect(seedDemo(ctx.db)).rejects.toThrow('Demo data already present');
     const [companies] = await ctx.db.select({ n: count }).from(s.companies).where(eq(s.companies.name, 'Northstar Consulting'));

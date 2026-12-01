@@ -3105,6 +3105,65 @@ async function seedInTx(
   ]);
   log(`Created Action1 demo snapshot: ${orgs.length} organizations, ${epValues.length} endpoints, 3 sync runs`);
 
+  /* ------------------------------------------------ Autotask parity (demo) */
+  // Resource roles, LiveLinks, company/contact alerts, extra company fields, and
+  // tickets with additional CIs, additional contacts and secondary resources.
+  const roles = await tx
+    .insert(s.resourceRoles)
+    .values([
+      { name: 'Service desk technician', hourlyRate: 75, sortOrder: 1 },
+      { name: 'Network engineer', hourlyRate: 95, sortOrder: 2 },
+      { name: 'Field technician', hourlyRate: 85, sortOrder: 3 },
+    ])
+    .onConflictDoNothing()
+    .returning();
+  await tx
+    .insert(s.liveLinks)
+    .values([
+      { name: 'IT Glue - search organisation', entityType: 'company', urlTemplate: 'https://example.itglue.com/search?q={{companyName}}', sortOrder: 1 },
+      { name: 'IT Glue - search company of ticket', entityType: 'ticket', urlTemplate: 'https://example.itglue.com/search?q={{companyName}}', sortOrder: 1 },
+      { name: 'IT Glue - search device', entityType: 'ci', urlTemplate: 'https://example.itglue.com/search?q={{ciName}}', sortOrder: 1 },
+    ])
+    .onConflictDoNothing();
+  await tx
+    .update(s.companies)
+    .set({
+      classification: 'Managed services',
+      shortCode: 'BPL',
+      serviceDeskLanguage: 'nl',
+      alertTicketDetail: 'Managed services client: check the contract before billing on-site work.',
+      itglueOrgUrl: 'https://example.itglue.com/organizations/1001',
+    })
+    .where(eq(s.companies.id, C.bp));
+  await tx
+    .update(s.companies)
+    .set({ classification: 'Gold', shortCode: 'NSC', alertCompanyDetail: 'Quarterly business review due in March.' })
+    .where(eq(s.companies.id, C.ns));
+  const [vip] = await tx.select({ id: s.contacts.id }).from(s.contacts).where(eq(s.contacts.companyId, C.ns)).orderBy(s.contacts.id).limit(1);
+  if (vip) await tx.update(s.contacts).set({ alertTicketDetail: 'VIP: call before starting a remote session.', alertContactDetail: 'Managing partner; prefers phone over e-mail.' }).where(eq(s.contacts.id, vip.id));
+
+  const role = (name: string) => roles.find((r) => r.name === name)?.id ?? null;
+  for (const co of ['bp', 'ns', 'mt'] as const) {
+    const cis = await tx.select({ id: s.configurationItems.id }).from(s.configurationItems).where(eq(s.configurationItems.companyId, C[co])).orderBy(s.configurationItems.id).limit(6);
+    const people = await tx.select({ id: s.contacts.id }).from(s.contacts).where(eq(s.contacts.companyId, C[co])).orderBy(s.contacts.id).limit(4);
+    const open = await tx
+      .select({ id: s.tickets.id, ciId: s.tickets.configurationItemId, contactId: s.tickets.contactId, assignedUserId: s.tickets.assignedUserId })
+      .from(s.tickets)
+      .where(eq(s.tickets.companyId, C[co]))
+      .orderBy(s.tickets.id)
+      .limit(3);
+    for (const [i, tk] of open.entries()) {
+      const extraCis = cis.filter((c) => c.id !== tk.ciId).slice(i, i + 2);
+      if (extraCis.length) await tx.insert(s.ticketCis).values(extraCis.map((c) => ({ ticketId: tk.id, ciId: c.id, addedById: U.sarah }))).onConflictDoNothing();
+      const extraPerson = people.find((c) => c.id !== tk.contactId);
+      if (extraPerson && i === 0) await tx.insert(s.ticketContacts).values({ ticketId: tk.id, contactId: extraPerson.id, addedById: U.sarah }).onConflictDoNothing();
+      const helper = [U.lucas, U.noor, U.tom].find((u) => u !== tk.assignedUserId);
+      if (helper && i < 2) await tx.insert(s.ticketResources).values({ ticketId: tk.id, userId: helper, roleId: role(i === 0 ? 'Network engineer' : 'Field technician') }).onConflictDoNothing();
+      if (tk.assignedUserId) await tx.update(s.tickets).set({ primaryResourceRoleId: role('Service desk technician') }).where(eq(s.tickets.id, tk.id));
+    }
+  }
+  log('Autotask parity demo data added');
+
   /* ----------------------------------------------- notifications & tidy */
   // Ticket-service notifications older than two days count as read.
   await tx
