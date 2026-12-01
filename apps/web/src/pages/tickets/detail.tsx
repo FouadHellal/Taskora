@@ -3,6 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
+  ChevronDown,
+  ExternalLink,
+  History,
+  Printer,
+  Wrench,
   BookOpen,
   Building2,
   Clock,
@@ -30,13 +35,13 @@ import { formatMinutes, TICKET_RELATION_TYPE } from '@taskora/shared';
 import { api, ApiError } from '@/lib/api';
 import { useAuth, useMe } from '@/lib/auth';
 import { byId, opts, useLookups, userOpts } from '@/lib/lookups';
-import { cn, fmtDateTime, fmtRelative, toLocalInput } from '@/lib/utils';
+import { cn, fmtDateTime, fmtRelative, fmtStamp, toLocalInput } from '@/lib/utils';
 import { notifyOpener, openInMainWindow, ticketOpenMode, TicketLink } from '@/lib/open-ticket';
 import { useNarrow } from '@/hooks/use-media-query';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Badge, Card, CardBody, CardHeader, Field, PageLoader, EmptyState } from '@/components/ui/misc';
-import { ConfirmDialog, Dialog, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
+import { ConfirmDialog, Dialog, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip } from '@/components/ui/overlays';
 import { PriorityBadge, SlaBadge, StatusBadge } from '@/components/badges';
 import { EntityPicker } from '@/components/entity-picker';
 import { customFieldTabs, CustomFieldsEditor, CustomFieldsView } from '@/components/custom-fields';
@@ -54,7 +59,10 @@ import type { TicketDetail, TimelineItem } from '@/components/tickets/ticket-typ
 import { SendEmailDialog } from '@/components/tickets/email-dialog';
 import { CompanyLogo } from '@/components/logo';
 import { AdditionalCis, AdditionalContacts, ResourcesCard } from '@/components/tickets/ticket-links';
-import { AlertBanner } from '@/components/record';
+import { AlertBanner, CopyButton, QuickAddRail, RecordTitleBar, RecordToolbar, ToolbarDivider } from '@/components/record';
+import { ChangesPanel } from '@/components/record/changes-panel';
+import { fillLiveLink } from '@/lib/live-links';
+import { SlaTimeline } from '@/components/tickets/sla-timeline';
 
 interface CiSummary {
   id: number;
@@ -73,7 +81,7 @@ interface CiSummary {
 }
 
 /* The main area's tabs; the last chosen one is remembered per user. */
-const BASE_TABS = ['notes', 'time', 'activity', 'files', 'related', 'kb'];
+const BASE_TABS = ['notes', 'time', 'activity', 'files', 'related', 'kb', 'changes'];
 const TAB_STORAGE = 'taskora-ticket-tab';
 
 function readTab(pref: unknown): string {
@@ -109,6 +117,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
   const timeline = useQuery({ queryKey: ['timeline', id], queryFn: () => api.get<{ data: TimelineItem[] }>(`/tickets/${id}/timeline`) });
   const attachments = useQuery({ queryKey: ['attachments', 'ticket', id], queryFn: () => api.get<{ data: AttachmentRow[] }>(`/attachments/ticket/${id}`) });
   const relations = useQuery({ queryKey: ['relations', id], queryFn: () => api.get<{ data: Relation[] }>(`/tickets/${id}/relations`) });
+  const changes = useQuery({ queryKey: ['ticket-changes', id], queryFn: () => api.get<{ data: unknown[] }>(`/tickets/${id}/changes`) });
   const articles = useQuery({ queryKey: ['ticket-kb', id], queryFn: () => api.get<{ data: { id: number; articleNumber: string; title: string }[] }>(`/tickets/${id}/kb`) });
   const [filter, setFilter] = useState<TimelineFilter>('all');
   const [activityQuery, setActivityQuery] = useState('');
@@ -143,6 +152,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ticket', id] });
     qc.invalidateQueries({ queryKey: ['timeline', id] });
+    qc.invalidateQueries({ queryKey: ['ticket-changes', id] });
     qc.invalidateQueries({ queryKey: ['tickets'] });
     qc.invalidateQueries({ queryKey: ['ticket-counts'] });
   };
@@ -233,12 +243,142 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
     setComposerFocus((n) => n + 1);
   };
 
+  const liveLinks = (L?.liveLinks ?? [])
+    .filter((l) => l.entityType === 'ticket' && l.isActive !== false)
+    .map((l) => ({
+      ...l,
+      url: fillLiveLink(l.urlTemplate, {
+        ticketId: t.id,
+        ticketNumber: t.ticketNumber,
+        title: t.title,
+        companyId: t.companyId,
+        companyName: t.companyName,
+        contactEmail: t.contactEmail,
+        ciId: t.configurationItemId,
+        externalTicketId: t.externalTicketId,
+      }),
+    }))
+    .filter((l): l is typeof l & { url: string } => !!l.url);
   const timerOnThis = timer.data?.ticketId === id;
   const estimateMinutes = t.estimatedHours ? t.estimatedHours * 60 : 0;
   const effort = estimateMinutes ? Math.min(100, Math.round((t.minutesWorked / estimateMinutes) * 100)) : 0;
 
   return (
     <div className="flex min-h-full flex-col">
+      {/* ------------------------------------------------- title bar & toolbar */}
+      <RecordTitleBar
+        kind="Ticket"
+        number={t.ticketNumber}
+        title={t.title}
+        context={
+          <Link to={`/companies/${t.companyId}`} className="underline-offset-2 hover:underline">
+            {t.companyName}
+          </Link>
+        }
+        actions={
+          <span className="flex shrink-0 items-center gap-0.5">
+            <CopyButton value={t.ticketNumber} label="ticket number" className="text-brand-fg/80 hover:bg-white/15 hover:text-brand-fg" />
+            <CopyButton value={`${t.ticketNumber} ${t.title}`} label="ticket number and title" className="text-brand-fg/80 hover:bg-white/15 hover:text-brand-fg" />
+          </span>
+        }
+      />
+      <RecordToolbar>
+        {canWrite && (
+          <Button size="sm" variant="primary" onClick={newNote}>
+            <MessageSquarePlus /> New note
+          </Button>
+        )}
+        {can('time.write') && (
+          <Button size="sm" onClick={() => setLogTime(true)}>
+            <Clock /> New time entry
+          </Button>
+        )}
+        {canWrite && (
+          <Button size="sm" onClick={() => setEmailOpen(true)}>
+            <Mail /> Send e-mail
+          </Button>
+        )}
+        {can('time.write') &&
+          (timerOnThis ? (
+            <Badge tone="primary" className="h-7 px-2.5">
+              <Clock className="size-3.5 animate-pulse" /> Timer running
+            </Badge>
+          ) : (
+            <Button size="sm" onClick={() => startTimer.mutate()} loading={startTimer.isPending} disabled={!!timer.data}>
+              <Play /> Start timer
+            </Button>
+          ))}
+        <ToolbarDivider />
+        <Button size="sm" variant="ghost" onClick={() => watch.mutate(!t.isWatching)} loading={watch.isPending}>
+          {t.isWatching ? <EyeOff /> : <Eye />} {t.isWatching ? 'Unwatch' : 'Watch'}
+        </Button>
+        <DropdownMenu>
+          <DropdownTrigger asChild>
+            <Button size="sm" variant="ghost">
+              <Wrench /> Tools <ChevronDown className="size-3" />
+            </Button>
+          </DropdownTrigger>
+          <DropdownContent>
+            {canWrite && (
+              <DropdownItem onSelect={() => goMain(`/tickets/new?companyId=${t.companyId}${t.contactId ? `&contactId=${t.contactId}` : ''}`)}>
+                <Plus /> New ticket for this customer
+              </DropdownItem>
+            )}
+            {canWrite && (
+              <DropdownItem onSelect={() => setMergeOpen(true)}>
+                <Copy /> Merge into another ticket…
+              </DropdownItem>
+            )}
+            <DropdownItem onSelect={() => jumpTo('changes')}>
+              <History /> Ticket history (changes)
+            </DropdownItem>
+            <DropdownItem
+              onSelect={() => {
+                navigator.clipboard?.writeText(`${window.location.origin}/tickets/${id}`);
+                toast.success('Link copied');
+              }}
+            >
+              <Link2 /> Copy link
+            </DropdownItem>
+            {!narrow && (
+              <DropdownItem onSelect={() => setOpenMode.mutate(openMode === 'window' ? 'same' : 'window')}>
+                <AppWindow /> Open tickets in their own window {openMode === 'window' && '✓'}
+              </DropdownItem>
+            )}
+            {can('tickets.delete') && (
+              <>
+                <DropdownSeparator />
+                <DropdownItem danger onSelect={() => setDeleteOpen(true)}>
+                  <Trash2 /> Delete ticket
+                </DropdownItem>
+              </>
+            )}
+          </DropdownContent>
+        </DropdownMenu>
+        <span className="ml-auto flex items-center gap-1">
+          {liveLinks.length > 0 && (
+            <DropdownMenu>
+              <DropdownTrigger asChild>
+                <Button size="sm" variant="ghost">
+                  <ExternalLink /> LiveLinks <ChevronDown className="size-3" />
+                </Button>
+              </DropdownTrigger>
+              <DropdownContent>
+                {liveLinks.map((l) => (
+                  <DropdownItem key={l.id} onSelect={() => window.open(l.url, l.openInNewTab ? '_blank' : '_self', 'noopener,noreferrer')}>
+                    <ExternalLink /> {l.name}
+                  </DropdownItem>
+                ))}
+              </DropdownContent>
+            </DropdownMenu>
+          )}
+          <Tooltip content="Print view">
+            <Button size="icon-sm" variant="ghost" aria-label="Print view" onClick={() => window.print()}>
+              <Printer />
+            </Button>
+          </Tooltip>
+        </span>
+      </RecordToolbar>
       {t.companyAlertTicketDetail && <AlertBanner title={t.companyName}>{t.companyAlertTicketDetail}</AlertBanner>}
       {t.contactAlertTicketDetail && <AlertBanner title={t.contactName ?? 'Contact'}>{t.contactAlertTicketDetail}</AlertBanner>}
       {(t.additionalContacts ?? [])
@@ -248,100 +388,34 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             {c.alertTicketDetail}
           </AlertBanner>
         ))}
+      <div className="flex min-w-0 flex-1">
+      {canWrite && (
+        <QuickAddRail
+          items={[
+            { label: 'New note', icon: <MessageSquarePlus />, onClick: newNote },
+            { label: 'New time entry', icon: <Clock />, onClick: () => setLogTime(true), disabled: !can('time.write') },
+            { label: 'Send e-mail', icon: <Mail />, onClick: () => setEmailOpen(true) },
+            { label: 'Add attachment', icon: <Paperclip />, onClick: () => jumpTo('files') },
+            { label: 'Change history', icon: <History />, onClick: () => jumpTo('changes') },
+          ]}
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* ------------------------------------------------------------ header */}
       <div className="border-b border-border bg-surface px-5 pb-3 pt-3">
-        <nav className="mb-1 flex items-center gap-1 text-xs text-muted">
-          <Link to="/tickets" className="hover:text-foreground">
-            Service Desk
-          </Link>
-          <span>/</span>
-          <Link to={`/companies/${t.companyId}`} className="hover:text-foreground">
-            {t.companyName}
-          </Link>
-          <span>/</span>
-          <span className="font-mono">{t.ticketNumber}</span>
-          <button
-            className="ml-1 cursor-pointer text-subtle hover:text-foreground"
-            onClick={() => {
-              navigator.clipboard?.writeText(t.ticketNumber);
-              toast.success('Ticket number copied');
-            }}
-            aria-label="Copy ticket number"
-          >
-            <Copy className="size-3" />
-          </button>
-        </nav>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <InlineTitle value={t.title} disabled={!canWrite} onSave={(title) => update.mutate({ title })} />
-          <div className="flex flex-wrap items-center gap-2">
-            {canWrite && (
-              <Button variant="primary" onClick={newNote}>
-                <MessageSquarePlus /> New note
-              </Button>
+          <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted sm:basis-auto">
+            <span>
+              Created {fmtStamp(t.createdAt)}
+              {t.creatorName ? ` by ${t.creatorName}` : ''}
+            </span>
+            {t.externalTicketId && (
+              <span className="inline-flex items-center gap-1">
+                External ID <span className="font-mono text-foreground">{t.externalTicketId}</span>
+                <CopyButton value={t.externalTicketId} label="external ticket ID" />
+              </span>
             )}
-            {can('time.write') && (
-              <Button onClick={() => setLogTime(true)}>
-                <Clock /> New time entry
-              </Button>
-            )}
-            {canWrite && (
-              <Button onClick={() => setEmailOpen(true)}>
-                <Mail /> Send e-mail
-              </Button>
-            )}
-            {can('time.write') &&
-              (timerOnThis ? (
-                <Badge tone="primary" className="h-8 px-2.5">
-                  <Clock className="size-3.5 animate-pulse" /> Timer running
-                </Badge>
-              ) : (
-                <Button onClick={() => startTimer.mutate()} loading={startTimer.isPending} disabled={!!timer.data}>
-                  <Play /> Start timer
-                </Button>
-              ))}
-            <Button onClick={() => watch.mutate(!t.isWatching)} loading={watch.isPending}>
-              {t.isWatching ? <EyeOff /> : <Eye />} {t.isWatching ? 'Unwatch' : 'Watch'}
-            </Button>
-            <DropdownMenu>
-              <DropdownTrigger asChild>
-                <Button size="icon" aria-label="More actions">
-                  <MoreHorizontal />
-                </Button>
-              </DropdownTrigger>
-              <DropdownContent>
-                {canWrite && (
-                  <DropdownItem onSelect={() => goMain(`/tickets/new?companyId=${t.companyId}${t.contactId ? `&contactId=${t.contactId}` : ''}`)}>
-                    <Plus /> New ticket for this customer
-                  </DropdownItem>
-                )}
-                {canWrite && (
-                  <DropdownItem onSelect={() => setMergeOpen(true)}>
-                    <Copy /> Merge into another ticket…
-                  </DropdownItem>
-                )}
-                <DropdownItem
-                  onSelect={() => {
-                    navigator.clipboard?.writeText(`${window.location.origin}/tickets/${id}`);
-                    toast.success('Link copied');
-                  }}
-                >
-                  <Link2 /> Copy link
-                </DropdownItem>
-                {!narrow && (
-                  <DropdownItem onSelect={() => setOpenMode.mutate(openMode === 'window' ? 'same' : 'window')}>
-                    <AppWindow /> Open tickets in their own window {openMode === 'window' && '✓'}
-                  </DropdownItem>
-                )}
-                {can('tickets.delete') && (
-                  <>
-                    <DropdownSeparator />
-                    <DropdownItem danger onSelect={() => setDeleteOpen(true)}>
-                      <Trash2 /> Delete ticket
-                    </DropdownItem>
-                  </>
-                )}
-              </DropdownContent>
-            </DropdownMenu>
           </div>
         </div>
 
@@ -394,7 +468,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
       </div>
 
       {/* -------------------------------------------------------------- body */}
-      <div className="grid flex-1 items-start gap-4 p-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid flex-1 items-start gap-3 p-3 xl:grid-cols-[300px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader
@@ -454,7 +528,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             <Card>
               <Tabs value={activeTab} onValueChange={setTab}>
                 <div className="px-2">
-                  <TabsList className="border-b-0">
+                  <TabsList className="flex-wrap overflow-visible border-b-0">
                     <TabsTrigger value="notes" count={noteCount}>
                       Notes
                     </TabsTrigger>
@@ -472,6 +546,9 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                     </TabsTrigger>
                     <TabsTrigger value="kb" count={articles.data?.data.length}>
                       Knowledge
+                    </TabsTrigger>
+                    <TabsTrigger value="changes" count={changes.data?.data.length}>
+                      Changes
                     </TabsTrigger>
                     {cfTabs.map((name) => (
                       <TabsTrigger key={name} value={`cf:${name}`}>
@@ -522,6 +599,9 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                 <TabsContent value="kb" className="border-t border-border p-4">
                   <LinkedArticles ticketId={id} canWrite={canWrite} />
                 </TabsContent>
+                <TabsContent value="changes" className="border-t border-border p-4">
+                  <ChangesPanel path={`/tickets/${id}/changes`} queryKey={['ticket-changes', id]} />
+                </TabsContent>
                 {cfTabs.map((name) => (
                   <TabsContent key={name} value={`cf:${name}`} className="border-t border-border p-4">
                     <CustomFieldTab t={t} tab={name} canWrite={canWrite} onSave={(customFields, done) => update.mutate({ customFields }, { onSuccess: done })} />
@@ -570,12 +650,12 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             <CardHeader title="Dates & effort" />
             <CardBody>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
-                <Field label="Created">{fmtDateTime(t.createdAt)}</Field>
+                <Field label="Created">{fmtStamp(t.createdAt)}</Field>
                 <Field label="Created by">{t.creatorName ?? 'System'}</Field>
                 <Field label="Last activity">{fmtRelative(t.lastActivityAt)}</Field>
-                <Field label="First response">{t.firstResponseAt ? fmtDateTime(t.firstResponseAt) : null}</Field>
-                <Field label="Resolved">{t.resolvedAt ? fmtDateTime(t.resolvedAt) : null}</Field>
-                <Field label="Closed">{t.closedAt ? fmtDateTime(t.closedAt) : null}</Field>
+                <Field label="First response">{t.firstResponseAt ? fmtStamp(t.firstResponseAt) : null}</Field>
+                <Field label="Resolved">{t.resolvedAt ? fmtStamp(t.resolvedAt) : null}</Field>
+                <Field label="Closed">{t.closedAt ? fmtStamp(t.closedAt) : null}</Field>
                 <Field label="Worked">{formatMinutes(t.minutesWorked)}</Field>
                 <Field label="Estimated">{t.estimatedHours ? `${t.estimatedHours} h` : null}</Field>
               </dl>
@@ -630,6 +710,8 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
         </aside>
       </div>
 
+      </div>
+      </div>
       <LogTimeDialog open={logTime} onOpenChange={setLogTime} ticketId={id} />
       {canWrite && <SendEmailDialog ticket={t} open={emailOpen} onOpenChange={setEmailOpen} onSent={refresh} />}
       {resolveOpen !== null && (
@@ -1088,11 +1170,8 @@ function ContractCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: bo
           )}
         </div>
         <SideSelect label="SLA policy" value={t.slaId} disabled={!canWrite} options={opts(lookups.data?.slaPolicies, t.slaId)} onChange={(v) => onChange({ slaId: v })} />
-        <div className="space-y-2 rounded-md bg-surface-2 p-2.5">
-          <SlaRow label="First response" state={t.sla.firstResponse} due={t.firstResponseDueAt} done={t.firstResponseAt} />
-          <SlaRow label="Resolution" state={t.sla.resolution} due={t.resolutionDueAt} done={t.resolvedAt} />
-          {t.slaPausedAt && <p className="text-[11px] text-muted">Clock paused since {fmtDateTime(t.slaPausedAt)}</p>}
-          {t.slaPausedMinutes > 0 && <p className="text-[11px] text-muted">Total paused: {formatMinutes(t.slaPausedMinutes)} (business time)</p>}
+        <div className="rounded-md bg-surface-2 p-2.5">
+          <SlaTimeline t={t} />
         </div>
         {t.contractId && (
           <Link to={`/contracts/${t.contractId}`} className="block text-xs text-primary hover:underline">
@@ -1101,18 +1180,6 @@ function ContractCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: bo
         )}
       </CardBody>
     </Card>
-  );
-}
-
-function SlaRow({ label, state, due, done }: { label: string; state: TicketDetail['sla']['overall']; due: string | null; done: string | null }) {
-  return (
-    <div className="flex items-center justify-between gap-2 text-[12px]">
-      <div>
-        <div className="font-medium">{label}</div>
-        <div className="text-[11px] text-muted">{done ? `Done ${fmtDateTime(done)}` : due ? `Due ${fmtDateTime(due)}` : 'No target'}</div>
-      </div>
-      <SlaBadge state={state} />
-    </div>
   );
 }
 

@@ -73,6 +73,7 @@ export interface TicketDetail {
   contactAlertTicketDetail: string | null;
   externalTicketId: string | null;
   resolutionPlanDueAt: string | null;
+  resolutionPlanAt: string | null;
   additionalContacts: LinkedContact[];
   additionalCis: LinkedCi[];
   secondaryResources: LinkedResource[];

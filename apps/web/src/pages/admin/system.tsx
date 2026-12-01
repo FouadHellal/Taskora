@@ -215,6 +215,19 @@ function GeneralSettings() {
           </FormField>
         </FormSection>
         <FormSection title="Numbering prefixes">
+          <FormField
+            label="Ticket number format"
+            hint="Applies to new tickets only. Existing numbers never change, and replies and searches accept both formats."
+          >
+            <Select
+              value={String(f.ticketNumberFormat ?? 'sequential')}
+              onChange={(e) => setF({ ...f, ticketNumberFormat: e.target.value })}
+              options={[
+                { value: 'sequential', label: `Prefix + counter (${String(f.ticketPrefix ?? 'TKA-')}000143)` },
+                { value: 'dated', label: 'Date + daily counter (T20261201.0001)' },
+              ]}
+            />
+          </FormField>
           <FormGrid cols={4}>
             {text('ticketPrefix', 'Tickets')}
             {text('ciPrefix', 'Configuration items')}
