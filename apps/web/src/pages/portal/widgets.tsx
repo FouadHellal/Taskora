@@ -199,7 +199,7 @@ export function ReportView({ title, period, summary, data, companyName, showTime
             <ColumnChart
               height={150}
               data={work.trend.map((m) => ({ x: monthName(m.month, lang, true), values: { hours: Math.round((m.minutes / 60) * 10) / 10 } }))}
-              series={[{ key: 'hours', label: t('Hours'), color: '#6366f1' }]}
+              series={[{ key: 'hours', label: t('Hours'), color: '#005aa3' }]}
             />
             <BarList data={work.byType.map((w) => ({ label: w.name ?? t('Other'), value: w.minutes }))} format={(n) => fmtMinutes(n)} emptyLabel={t('No time this month')} />
           </CardBody>

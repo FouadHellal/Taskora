@@ -222,4 +222,4 @@ function niceTicks(max: number): number[] {
   return ticks.length > 6 ? ticks.filter((_, i) => i % 2 === 0) : ticks;
 }
 
-export const CHART_COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#a855f7', '#ec4899', '#84cc16', '#64748b'];
+export const CHART_COLORS = ['#005aa3', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#a855f7', '#ec4899', '#84cc16', '#64748b'];

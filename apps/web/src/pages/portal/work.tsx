@@ -89,7 +89,7 @@ export default function PortalWork({ me }: { me: Me }) {
           <ColumnChart
             height={150}
             data={months.map((m) => ({ x: monthLabel(m), values: { hours: Math.round(((byMonth.get(m)?.minutes ?? 0) / 60) * 10) / 10 } }))}
-            series={[{ key: 'hours', label: t('Hours'), color: '#6366f1' }]}
+            series={[{ key: 'hours', label: t('Hours'), color: '#005aa3' }]}
           />
           <div className="mt-3 flex flex-wrap gap-1">
             <button onClick={() => setMonth(null)} className={cn('cursor-pointer rounded-md border px-2 py-1 text-[11px]', month === null ? 'border-primary bg-primary-soft text-primary' : 'border-border text-muted hover:text-foreground')}>

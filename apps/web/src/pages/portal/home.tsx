@@ -209,7 +209,7 @@ export default function PortalHome({ me }: { me: Me }) {
                 <ColumnChart
                   height={140}
                   data={i.trend.map((m) => ({ x: monthName(m.month, lang, true), values: { hours: Math.round((m.minutes / 60) * 10) / 10 } }))}
-                  series={[{ key: 'hours', label: t('Hours'), color: '#6366f1' }]}
+                  series={[{ key: 'hours', label: t('Hours'), color: '#005aa3' }]}
                 />
               </CardBody>
             </Card>
