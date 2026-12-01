@@ -25,3 +25,20 @@ describe('formatting helpers', () => {
     expect(formatNumber('TKA-', 142)).toBe('TKA-000142');
   });
 });
+
+describe('Autotask-style timestamps', () => {
+  it('formats the age with two units', async () => {
+    const { fmtAge } = await import('../utils');
+    const now = new Date('2026-11-27T12:00:00Z').getTime();
+    expect(fmtAge(new Date(now - 30_000), now)).toBe('just now');
+    expect(fmtAge(new Date(now - 42 * 60_000), now)).toBe('42m ago');
+    expect(fmtAge(new Date(now - (2 * 60 + 5) * 60_000), now)).toBe('2h 5m ago');
+    expect(fmtAge(new Date(now - (4 * 1440 + 3 * 60) * 60_000), now)).toBe('4d 3h ago');
+    expect(fmtAge(new Date(now + 90 * 60_000), now)).toBe('in 1h 30m');
+  });
+  it('shows dd/mm/yyyy, 12-hour time and the age', async () => {
+    const { fmtStamp } = await import('../utils');
+    expect(fmtStamp(new Date(2026, 10, 27, 11, 18))).toMatch(/^27\/11\/2026 11:18 AM \(.+\)$/);
+    expect(fmtStamp(null)).toBe('—');
+  });
+});

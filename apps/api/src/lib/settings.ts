@@ -12,7 +12,7 @@ export const systemSettingsSchema = z.object({
   /** Date display format ('auto' follows the browser locale). */
   dateFormat: z.enum(['auto', 'dd/MM/yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd', 'dd.MM.yyyy']).catch('auto').default('auto'),
   /** Open tickets in their own browser window (like Autotask) unless a user chooses otherwise. */
-  ticketsOpenInWindow: z.boolean().default(true),
+  ticketsOpenInWindow: z.boolean().default(false),
   /** Default tax rate (%) proposed on new invoices. */
   defaultTaxRate: z.coerce.number().min(0).max(100).default(0),
   ticketPrefix: z.string().trim().max(10).default('TKA-'),
