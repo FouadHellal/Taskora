@@ -12,8 +12,13 @@ import { currentUser } from '../../lib/context.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import type { Tx } from '../../db/client.js';
 import { toCsv } from '../tickets/routes.js';
+import { alias } from 'drizzle-orm/pg-core';
 
-async function assertBelongs(db: Tx, companyId: number, contactId?: number | null, locationId?: number | null) {
+async function assertBelongs(db: Tx, companyId: number, contactId?: number | null, locationId?: number | null, contractId?: number | null) {
+  if (contractId) {
+    const [k] = await db.select({ companyId: s.contracts.companyId }).from(s.contracts).where(eq(s.contracts.id, contractId));
+    if (!k || k.companyId !== companyId) throw badRequest('The contract belongs to another company', { fields: { contractId: 'Contract belongs to another company' } });
+  }
   if (contactId) {
     const [c] = await db.select({ companyId: s.contacts.companyId }).from(s.contacts).where(eq(s.contacts.id, contactId));
     if (!c || c.companyId !== companyId) throw badRequest('The contact belongs to another company', { fields: { contactId: 'Contact belongs to another company' } });
@@ -145,6 +150,8 @@ export async function cmdbRoutes(app: FastifyInstance) {
 
   app.get('/configuration-items/:id', { config: { perm: 'cis.read' } }, async (req) => {
     const id = idOf(req);
+    const installer = alias(s.users, 'installer');
+    const vendor = alias(s.companies, 'vendor');
     const [row] = await app.db
       .select({
         ci: s.configurationItems,
@@ -157,6 +164,11 @@ export async function cmdbRoutes(app: FastifyInstance) {
         contactTitle: s.contacts.title,
         locationName: s.locations.name,
         productName: s.products.name,
+        installedByName: sql<string | null>`${installer.firstName} || ' ' || ${installer.lastName}`,
+        vendorCompanyName: vendor.name,
+        contractName: s.contracts.name,
+        serviceName: s.services.name,
+        slaName: s.slaPolicies.name,
       })
       .from(s.configurationItems)
       .innerJoin(s.ciTypes, eq(s.ciTypes.id, s.configurationItems.ciTypeId))
@@ -164,15 +176,20 @@ export async function cmdbRoutes(app: FastifyInstance) {
       .leftJoin(s.contacts, eq(s.contacts.id, s.configurationItems.contactId))
       .leftJoin(s.locations, eq(s.locations.id, s.configurationItems.locationId))
       .leftJoin(s.products, eq(s.products.id, s.configurationItems.productId))
+      .leftJoin(installer, eq(installer.id, s.configurationItems.installedById))
+      .leftJoin(vendor, eq(vendor.id, s.configurationItems.vendorCompanyId))
+      .leftJoin(s.contracts, eq(s.contracts.id, s.configurationItems.contractId))
+      .leftJoin(s.services, eq(s.services.id, s.configurationItems.serviceId))
+      .leftJoin(s.slaPolicies, eq(s.slaPolicies.id, s.configurationItems.slaId))
       .where(eq(s.configurationItems.id, id));
     if (!row) throw notFound('Configuration item');
     const { ci, ...names } = row;
     const [stats] = await app.db
       .execute<{ openTickets: number; totalTickets: number; minutes: number }>(
         sql`select
-          (select count(*) from tickets t join ticket_statuses st on st.id = t.status_id where t.configuration_item_id = ${id} and st.category not in ('resolved','closed'))::int as "openTickets",
-          (select count(*) from tickets t where t.configuration_item_id = ${id})::int as "totalTickets",
-          (select coalesce(sum(te.duration_minutes),0) from time_entries te join tickets t on t.id = te.ticket_id where t.configuration_item_id = ${id})::int as minutes`,
+          (select count(*) from tickets t join ticket_statuses st on st.id = t.status_id where (t.configuration_item_id = ${id} or exists (select 1 from ticket_cis tc where tc.ticket_id = t.id and tc.ci_id = ${id})) and st.category not in ('resolved','closed'))::int as "openTickets",
+          (select count(*) from tickets t where t.configuration_item_id = ${id} or exists (select 1 from ticket_cis tc where tc.ticket_id = t.id and tc.ci_id = ${id}))::int as "totalTickets",
+          (select coalesce(sum(te.duration_minutes),0) from time_entries te join tickets t on t.id = te.ticket_id where t.configuration_item_id = ${id} or exists (select 1 from ticket_cis tc where tc.ticket_id = t.id and tc.ci_id = ${id}))::int as minutes`,
       )
       .then((r) => r.rows);
     return { ...ci, ...names, stats };
@@ -181,7 +198,7 @@ export async function cmdbRoutes(app: FastifyInstance) {
   app.post('/configuration-items', { config: { perm: 'cis.write' } }, async (req, reply) => {
     const input = ciSchema.parse(req.body);
     const row = await app.db.transaction(async (tx) => {
-      await assertBelongs(tx, input.companyId, input.contactId, input.locationId);
+      await assertBelongs(tx, input.companyId, input.contactId, input.locationId, input.contractId);
       const settings = await getSystemSettings(tx);
       const customFields = await validateCustomFields(tx, 'configuration_item', input.customFields);
       const [r] = await tx
@@ -215,8 +232,9 @@ export async function cmdbRoutes(app: FastifyInstance) {
         // Moving a device between companies clears links that belong to the old one.
         if (!('contactId' in data)) data.contactId = null;
         if (!('locationId' in data)) data.locationId = null;
+        if (!('contractId' in data)) data.contractId = null;
       }
-      await assertBelongs(tx, companyId, data.contactId, data.locationId);
+      await assertBelongs(tx, companyId, data.contactId, data.locationId, data.contractId);
       const [row] = await tx.update(s.configurationItems).set(data).where(eq(s.configurationItems.id, id)).returning();
       await audit(tx, req, { action: 'update', entityType: 'configuration_item', entityId: id, summary: row!.name, changes: diff(before, data) });
       await recordChanges(tx, { entityType: 'ci', entityId: id, before, after: row!, fields: Object.keys(data), userId: currentUser(req).id });

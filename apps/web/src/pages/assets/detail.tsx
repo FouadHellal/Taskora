@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Copy, HardDrive, Pencil, Plus, Ticket, Trash2, UserRound, X } from 'lucide-react';
+import { Building2, Copy, ExternalLink, Pencil, Plus, Printer, Ticket, Trash2, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CI_LIFECYCLE, CI_RELATION_TYPE, formatMinutes } from '@taskora/shared';
 import { api } from '@/lib/api';
@@ -23,6 +23,11 @@ import { EntityPicker } from '@/components/entity-picker';
 import { Attachments } from '@/pages/tickets/detail';
 import { handleFormError } from '@/components/form';
 import { TicketLink } from '@/lib/open-ticket';
+import { CopyButton, RecordTitleBar, RecordToolbar, ToolbarDivider } from '@/components/record';
+import { ChangesPanel } from '@/components/record/changes-panel';
+import { LiveLinksMenu } from '@/components/record/live-links-menu';
+import { NoteBody } from '@/components/tickets/note-body';
+import { Tooltip } from '@/components/ui/overlays';
 
 interface CiDetail extends CiRecord {
   ciNumber: string;
@@ -40,6 +45,8 @@ interface CiDetail extends CiRecord {
   createdAt: string;
   updatedAt: string;
   stats: { openTickets: number; totalTickets: number; minutes: number };
+  installedByName: string | null;
+  slaName: string | null;
 }
 
 export default function CiDetailPage() {
@@ -66,39 +73,57 @@ export default function CiDetailPage() {
 
   return (
     <div>
-      <PageHeader
+      <RecordTitleBar
+        kind="Configuration item"
+        number={ci.ciNumber}
         title={ci.name}
-        icon={<HardDrive />}
-        breadcrumbs={[{ label: 'Configuration Items', to: '/assets' }, { label: ci.companyName, to: `/companies/${ci.companyId}` }, { label: ci.ciNumber }]}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs">{ci.ciNumber}</span>
-            <Badge>{ci.ciTypeName}</Badge>
-            <LifecycleBadge status={ci.lifecycleStatus} label={CI_LIFECYCLE.labels[ci.lifecycleStatus as keyof typeof CI_LIFECYCLE.labels]} />
-            {ci.source !== 'manual' && <Badge tone="info">Synced from {ci.source === 'action1' ? 'Action1' : ci.source}</Badge>}
-            {warrantyExpired && <Badge tone="danger">Warranty expired</Badge>}
-          </span>
+        context={
+          <Link to={`/companies/${ci.companyId}`} className="underline-offset-2 hover:underline">
+            {ci.companyName}
+          </Link>
         }
-        actions={
-          <>
-            {can('tickets.write') && (
-              <Button variant="primary" onClick={() => navigate(`/tickets/new?companyId=${ci.companyId}&ciId=${id}${ci.contactId ? `&contactId=${ci.contactId}` : ''}`)}>
-                <Ticket /> New ticket
-              </Button>
-            )}
-            {can('cis.write') && (
-              <Button onClick={() => setEditing(true)}>
-                <Pencil /> Edit
-              </Button>
-            )}
-            {can('cis.delete') && (
-              <Button variant="ghost" onClick={() => setDeleting(true)} aria-label="Delete CI">
+        actions={<CopyButton value={ci.serialNumber ?? ci.name} label={ci.serialNumber ? 'serial number' : 'name'} className="text-brand-fg/80 hover:bg-white/15 hover:text-brand-fg" />}
+      />
+      <RecordToolbar>
+        {can('tickets.write') && (
+          <Button size="sm" variant="primary" onClick={() => navigate(`/tickets/new?companyId=${ci.companyId}&ciId=${id}${ci.contactId ? `&contactId=${ci.contactId}` : ''}`)}>
+            <Ticket /> New ticket
+          </Button>
+        )}
+        {can('cis.write') && (
+          <Button size="sm" onClick={() => setEditing(true)}>
+            <Pencil /> Edit
+          </Button>
+        )}
+        {ci.itglueUrl && /^https?:\/\//i.test(ci.itglueUrl) && (
+          <Button size="sm" variant="ghost" onClick={() => window.open(ci.itglueUrl!, '_blank', 'noopener,noreferrer')}>
+            <ExternalLink /> IT Glue
+          </Button>
+        )}
+        <ToolbarDivider />
+        <span className="flex flex-wrap items-center gap-1.5 text-[12px]">
+          <Badge>{ci.ciTypeName}</Badge>
+          <LifecycleBadge status={ci.lifecycleStatus} label={CI_LIFECYCLE.labels[ci.lifecycleStatus as keyof typeof CI_LIFECYCLE.labels]} />
+          {ci.source !== 'manual' && <Badge tone="info">Synced from {ci.source === 'action1' ? 'Action1' : ci.source}</Badge>}
+          {warrantyExpired && <Badge tone="danger">Warranty expired</Badge>}
+          {ci.reviewedForContract && <Badge tone="success">Reviewed for contract</Badge>}
+        </span>
+        <span className="ml-auto flex items-center gap-1">
+          <LiveLinksMenu entity="ci" vars={{ ciId: ci.id, ciName: ci.name, serialNumber: ci.serialNumber, rmmDeviceId: ci.rmmDeviceId, companyName: ci.companyName }} />
+          <Tooltip content="Print view">
+            <Button size="icon-sm" variant="ghost" aria-label="Print view" onClick={() => window.print()}>
+              <Printer />
+            </Button>
+          </Tooltip>
+          {can('cis.delete') && (
+            <Tooltip content="Delete CI">
+              <Button size="icon-sm" variant="ghost" onClick={() => setDeleting(true)} aria-label="Delete CI">
                 <Trash2 />
               </Button>
-            )}
-          </>
-        }
-      />
+            </Tooltip>
+          )}
+        </span>
+      </RecordToolbar>
       <div className="grid gap-4 p-5 xl:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
@@ -131,6 +156,15 @@ export default function CiDetailPage() {
             </Card>
           </div>
 
+          {ci.description && (
+            <Card>
+              <CardHeader title="Description" />
+              <CardBody>
+                <NoteBody text={ci.description} className="text-[13px]" />
+              </CardBody>
+            </Card>
+          )}
+
           <OmadaPanel ciId={id} />
 
           <Card>
@@ -158,6 +192,7 @@ export default function CiDetailPage() {
                   <TabsTrigger value="software">Software</TabsTrigger>
                   <TabsTrigger value="activity">Activity & audit</TabsTrigger>
                   <TabsTrigger value="files">Attachments</TabsTrigger>
+                  <TabsTrigger value="changes">Changes</TabsTrigger>
                 </TabsList>
               </div>
               <TabsContent value="tickets" className="border-t border-border">
@@ -174,6 +209,9 @@ export default function CiDetailPage() {
               </TabsContent>
               <TabsContent value="files" className="border-t border-border p-4">
                 <Attachments entityType="configuration_item" entityId={id} canWrite={can('cis.write')} />
+              </TabsContent>
+              <TabsContent value="changes" className="border-t border-border p-4">
+                <ChangesPanel path={`/configuration-items/${id}/changes`} queryKey={['ci-changes', id]} />
               </TabsContent>
             </Tabs>
           </Card>
@@ -197,6 +235,41 @@ export default function CiDetailPage() {
                 <p className="text-xs text-muted">Not assigned to a contact.</p>
               )}
               {ci.locationName && <div className="text-xs text-muted">Location: {ci.locationName}</div>}
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Reference & contract" />
+            <CardBody>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+                <Field label="Reference number">{ci.referenceNumber && <CopyText text={ci.referenceNumber} />}</Field>
+                <Field label="Reference name">{ci.referenceName}</Field>
+                <Field label="Installed by">{ci.installedByName}</Field>
+                <Field label="Vendor">
+                  {ci.vendorCompanyId ? (
+                    <Link to={`/companies/${ci.vendorCompanyId}`} className="hover:text-primary">
+                      {ci.vendorCompanyName}
+                    </Link>
+                  ) : null}
+                </Field>
+                <Field label="Area">{ci.area}</Field>
+                <Field label="Contract">
+                  {ci.contractId ? (
+                    <Link to={`/contracts/${ci.contractId}`} className="hover:text-primary">
+                      {ci.contractName}
+                    </Link>
+                  ) : null}
+                </Field>
+                <Field label="Service">{ci.serviceName}</Field>
+                <Field label="SLA">{ci.slaName}</Field>
+                <Field label="RMM device ID">{ci.rmmDeviceId && <CopyText text={ci.rmmDeviceId} />}</Field>
+                <Field label="IT Glue">
+                  {ci.itglueUrl && /^https?:\/\//i.test(ci.itglueUrl) ? (
+                    <a href={ci.itglueUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                      Open
+                    </a>
+                  ) : null}
+                </Field>
+              </dl>
             </CardBody>
           </Card>
           <Card>

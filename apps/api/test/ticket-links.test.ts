@@ -133,3 +133,24 @@ describe('ticket links: additional CIs, contacts and secondary resources', () =>
     expect((await readOnly.put(`/api/v1/tickets/${t.id}/cis`, { ciIds: [] })).status).toBe(403);
   });
 });
+
+describe('CI page data', () => {
+  it('counts tickets where the CI is an additional CI and checks the contract company', async () => {
+    const main = await ci('STATS-PRIMARY');
+    const extra = await ci('STATS-EXTRA');
+    await admin.post('/api/v1/tickets', { title: 'Uses both', companyId, configurationItemId: main.id, additionalCiIds: [extra.id] });
+    const d = (await admin.get(`/api/v1/configuration-items/${extra.id}`)).body;
+    expect(d.stats.totalTickets).toBe(1);
+    expect(d.stats.openTickets).toBe(1);
+
+    const otherContract = await admin.post('/api/v1/contracts', { name: 'Not theirs', companyId: otherCompanyId, type: 'time_materials', startDate: '2026-01-01', hourlyRate: 90 });
+    expect(otherContract.status).toBe(201);
+    expect((await admin.patch(`/api/v1/configuration-items/${extra.id}`, { contractId: otherContract.body.id })).status).toBe(400);
+    const own = await admin.post('/api/v1/contracts', { name: 'Theirs', companyId, type: 'time_materials', startDate: '2026-01-01', hourlyRate: 90 });
+    const ok = await admin.patch(`/api/v1/configuration-items/${extra.id}`, { contractId: own.body.id, installedById: admin.userId, referenceNumber: 'PO-7781' });
+    expect(ok.status).toBe(200);
+    const d2 = (await admin.get(`/api/v1/configuration-items/${extra.id}`)).body;
+    expect(d2).toMatchObject({ contractName: 'Theirs', referenceNumber: 'PO-7781' });
+    expect(d2.installedByName).toBeTruthy();
+  });
+});

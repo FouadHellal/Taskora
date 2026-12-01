@@ -4,9 +4,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CI_LIFECYCLE } from '@taskora/shared';
 import { api } from '@/lib/api';
-import { opts, useLookups } from '@/lib/lookups';
+import { opts, useLookups, userOpts } from '@/lib/lookups';
 import { Button } from '../ui/button';
-import { Input, Select, Textarea } from '../ui/input';
+import { Checkbox, Input, Select, Textarea } from '../ui/input';
+import { ImageTextarea } from '../tickets/image-paste';
 import { Dialog } from '../ui/overlays';
 import { FormField, FormGrid, FormSection, handleFormError } from '../form';
 import { EntityPicker } from '../entity-picker';
@@ -42,9 +43,24 @@ export interface CiRecord {
   lifecycleStatus: string;
   notes: string | null;
   customFields: Record<string, unknown>;
+  referenceNumber?: string | null;
+  referenceName?: string | null;
+  installedById?: number | null;
+  vendorCompanyId?: number | null;
+  vendorCompanyName?: string | null;
+  area?: string | null;
+  contractId?: number | null;
+  contractName?: string | null;
+  serviceId?: number | null;
+  serviceName?: string | null;
+  slaId?: number | null;
+  reviewedForContract?: boolean;
+  description?: string | null;
+  itglueUrl?: string | null;
+  rmmDeviceId?: string | null;
 }
 
-type Values = Omit<CiRecord, 'id' | 'companyName' | 'contactName'>;
+type Values = Omit<CiRecord, 'id' | 'companyName' | 'contactName' | 'vendorCompanyName' | 'contractName' | 'serviceName'>;
 
 const blank: Values = {
   name: '',
@@ -73,6 +89,18 @@ const blank: Values = {
   lifecycleStatus: 'active',
   notes: '',
   customFields: {},
+  referenceNumber: '',
+  referenceName: '',
+  installedById: null,
+  vendorCompanyId: null,
+  area: '',
+  contractId: null,
+  serviceId: null,
+  slaId: null,
+  reviewedForContract: false,
+  description: '',
+  itglueUrl: '',
+  rmmDeviceId: '',
 };
 
 export function CiFormDialog({
@@ -236,6 +264,70 @@ export function CiFormDialog({
             </FormField>
           </FormGrid>
         </FormSection>
+        <FormSection title="Reference & installation">
+          <FormGrid cols={3}>
+            <FormField label="Reference number" hint="Purchase order, inventory or licence number">
+              <Input {...register('referenceNumber')} />
+            </FormField>
+            <FormField label="Reference name">
+              <Input {...register('referenceName')} />
+            </FormField>
+            <FormField label="Area" hint="Room, rack or zone within the location">
+              <Input {...register('area')} />
+            </FormField>
+            <FormField label="Installed by">
+              <Select {...register('installedById', { setValueAs: (v) => (v ? Number(v) : null) })} placeholder="—" options={userOpts(lookups.data?.users, ci?.installedById, false)} />
+            </FormField>
+            <FormField label="Vendor">
+              <Controller
+                control={control}
+                name="vendorCompanyId"
+                render={({ field }) => <EntityPicker kind="company" value={field.value ?? null} onChange={field.onChange} label={ci?.vendorCompanyName} placeholder="None" />}
+              />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+        <FormSection title="Contract & SLA">
+          <FormGrid cols={3}>
+            <FormField label="Contract" error={err('contractId')}>
+              <Controller
+                control={control}
+                name="contractId"
+                render={({ field }) => (
+                  <EntityPicker kind="contract" value={field.value ?? null} onChange={field.onChange} label={ci?.contractName} filter={{ companyId: watch('companyId') || undefined }} placeholder="None" />
+                )}
+              />
+            </FormField>
+            <FormField label="Service">
+              <Controller
+                control={control}
+                name="serviceId"
+                render={({ field }) => <EntityPicker kind="service" value={field.value ?? null} onChange={field.onChange} label={ci?.serviceName} placeholder="None" />}
+              />
+            </FormField>
+            <FormField label="SLA">
+              <Select {...register('slaId', { setValueAs: (v) => (v ? Number(v) : null) })} placeholder="From the contract" options={opts(lookups.data?.slaPolicies, ci?.slaId)} />
+            </FormField>
+          </FormGrid>
+          <Checkbox label="Reviewed for contract" {...register('reviewedForContract')} />
+        </FormSection>
+        <FormSection title="External systems">
+          <FormGrid cols={2}>
+            <FormField label="IT Glue link" hint="Credentials for this device stay in IT Glue; never store passwords, PINs or card data in Taskora.">
+              <Input type="url" {...register('itglueUrl')} placeholder="https://" />
+            </FormField>
+            <FormField label="RMM device ID">
+              <Input {...register('rmmDeviceId')} className="font-mono" />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+        <FormField label="Description" hint="What this item does, e.g. which websites a server hosts. Markdown.">
+          <Controller
+            control={control}
+            name="description"
+            render={({ field }) => <ImageTextarea rows={5} value={field.value ?? ''} onValueChange={field.onChange} maxLength={50000} />}
+          />
+        </FormField>
         <Controller control={control} name="customFields" render={({ field }) => <CustomFieldsEditor entity="configuration_item" value={field.value} onChange={field.onChange} errors={formState.errors} />} />
         <FormField label="Notes">
           <Textarea rows={3} {...register('notes')} />
