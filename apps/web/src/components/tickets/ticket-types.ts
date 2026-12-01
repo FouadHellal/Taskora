@@ -68,7 +68,41 @@ export interface TicketDetail {
   watchers: { userId: number; name: string }[];
   isWatching: boolean;
   sla: { firstResponse: SlaState; resolution: SlaState; overall: SlaState };
+  primaryResourceRoleId: number | null;
+  companyAlertTicketDetail: string | null;
+  contactAlertTicketDetail: string | null;
+  externalTicketId: string | null;
+  resolutionPlanDueAt: string | null;
+  additionalContacts: LinkedContact[];
+  additionalCis: LinkedCi[];
+  secondaryResources: LinkedResource[];
 }
+
+export interface LinkedContact {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  mobile: string | null;
+  title: string | null;
+  alertTicketDetail: string | null;
+}
+export interface LinkedCi {
+  id: number;
+  name: string;
+  serialNumber: string | null;
+  ciTypeName: string | null;
+  category: string | null;
+  lifecycleStatus: string;
+}
+export interface LinkedResource {
+  userId: number;
+  name: string;
+  email: string;
+  roleId: number | null;
+  roleName: string | null;
+}
+export type TicketLinks = Pick<TicketDetail, 'additionalContacts' | 'additionalCis' | 'secondaryResources'>;
 
 /** A time entry as listed in the ticket timeline. */
 export interface TicketTimeEntry {
@@ -79,6 +113,7 @@ export interface TicketTimeEntry {
   description: string;
   internalNotes: string | null;
   billable: boolean;
+  endedAt?: string | null;
   workTypeId: number | null;
   workTypeName: string | null;
   status: string;
@@ -93,7 +128,20 @@ export type TimelineItem =
       userName: string | null;
       /** The client contact who wrote it (portal or e-mail reply). */
       contactName?: string | null;
-      note: { id: number; body: string; visibility: 'internal' | 'public'; kind: string; userId: number | null; contactId?: number | null; createdAt: string };
+      note: {
+        id: number;
+        body: string;
+        visibility: 'internal' | 'public';
+        kind: string;
+        userId: number | null;
+        contactId?: number | null;
+        createdAt: string;
+        updatedAt?: string;
+        emailFrom?: string | null;
+        emailTo?: string[] | null;
+        emailCc?: string[] | null;
+        emailSubject?: string | null;
+      };
     }
   | { kind: 'event'; id: string; at: string; userName: string | null; event: { id: number; type: string; data: Record<string, unknown>; createdAt: string } }
   | {

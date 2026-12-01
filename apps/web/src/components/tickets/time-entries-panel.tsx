@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { formatMinutes } from '@taskora/shared';
 import { api } from '@/lib/api';
 import { useAuth, useMe } from '@/lib/auth';
-import { fmtDateTime } from '@/lib/utils';
+import { fmtDate, fmtDateTime, fmtTime } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/misc';
 import { ConfirmDialog } from '../ui/overlays';
@@ -85,7 +85,12 @@ export function TimeEntriesPanel({ ticketId, items, onNew }: { ticketId: number;
             <tbody className="divide-y divide-border">
               {rows.map(({ entry, userName }) => (
                 <tr key={entry.id} className="group align-top">
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{fmtDateTime(entry.startedAt)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">
+                    <div>{fmtDate(entry.startedAt)}</div>
+                    <div className="tabular-nums">
+                      {fmtTime(entry.startedAt)} – {fmtTime(entry.endedAt ?? new Date(new Date(entry.startedAt).getTime() + entry.durationMinutes * 60_000))}
+                    </div>
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2">{userName ?? '—'}</td>
                   <td className="px-3 py-2 text-muted">{entry.workTypeName ?? '—'}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">{formatMinutes(entry.durationMinutes)}</td>
@@ -96,8 +101,13 @@ export function TimeEntriesPanel({ ticketId, items, onNew }: { ticketId: number;
                     </div>
                   </td>
                   <td className="min-w-64 px-3 py-2">
-                    <NoteBody text={entry.description} thumbs />
-                    {entry.internalNotes && <NoteBody text={entry.internalNotes} thumbs className="mt-1 border-l-2 border-border pl-2 text-xs text-muted" />}
+                    <NoteBody text={entry.description} />
+                    {entry.internalNotes && (
+                      <div className="mt-1.5 border-l-2 border-border pl-2 text-xs text-muted">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-subtle">Internal notes</div>
+                        <NoteBody text={entry.internalNotes} thumbs />
+                      </div>
+                    )}
                   </td>
                   <td className="px-2 py-1.5">
                     {mayChange(entry) && (

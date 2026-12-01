@@ -42,7 +42,7 @@ import { EntityPicker } from '@/components/entity-picker';
 import { customFieldTabs, CustomFieldsEditor, CustomFieldsView } from '@/components/custom-fields';
 import { Action1Panel } from '@/components/action1-panel';
 import { AtlasTicketCard } from '@/components/atlas-panel';
-import { NotesList, Timeline } from '@/components/tickets/timeline';
+import { NotesList, Timeline, TimelineControls, type TimelineFilter } from '@/components/tickets/timeline';
 import { LogTimeDialog } from '@/components/tickets/log-time-dialog';
 import { TicketChecklist } from '@/components/tickets/checklist';
 import { TimeEntriesPanel } from '@/components/tickets/time-entries-panel';
@@ -53,6 +53,8 @@ import { handleFormError } from '@/components/form';
 import type { TicketDetail, TimelineItem } from '@/components/tickets/ticket-types';
 import { SendEmailDialog } from '@/components/tickets/email-dialog';
 import { CompanyLogo } from '@/components/logo';
+import { AdditionalCis, AdditionalContacts, ResourcesCard } from '@/components/tickets/ticket-links';
+import { AlertBanner } from '@/components/record';
 
 interface CiSummary {
   id: number;
@@ -108,7 +110,9 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
   const attachments = useQuery({ queryKey: ['attachments', 'ticket', id], queryFn: () => api.get<{ data: AttachmentRow[] }>(`/attachments/ticket/${id}`) });
   const relations = useQuery({ queryKey: ['relations', id], queryFn: () => api.get<{ data: Relation[] }>(`/tickets/${id}/relations`) });
   const articles = useQuery({ queryKey: ['ticket-kb', id], queryFn: () => api.get<{ data: { id: number; articleNumber: string; title: string }[] }>(`/tickets/${id}/kb`) });
-  const [filter, setFilter] = useState<'all' | 'notes' | 'public' | 'history' | 'time'>('all');
+  const [filter, setFilter] = useState<TimelineFilter>('all');
+  const [activityQuery, setActivityQuery] = useState('');
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [noteFilter, setNoteFilter] = useState<'all' | 'internal' | 'public'>('all');
   const [tab, setTabState] = useState(() => readTab(me.preferences.ticketTab));
   const [composerFocus, setComposerFocus] = useState(0);
@@ -235,6 +239,15 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
 
   return (
     <div className="flex min-h-full flex-col">
+      {t.companyAlertTicketDetail && <AlertBanner title={t.companyName}>{t.companyAlertTicketDetail}</AlertBanner>}
+      {t.contactAlertTicketDetail && <AlertBanner title={t.contactName ?? 'Contact'}>{t.contactAlertTicketDetail}</AlertBanner>}
+      {(t.additionalContacts ?? [])
+        .filter((c) => c.alertTicketDetail)
+        .map((c) => (
+          <AlertBanner key={c.id} title={c.name}>
+            {c.alertTicketDetail}
+          </AlertBanner>
+        ))}
       {/* ------------------------------------------------------------ header */}
       <div className="border-b border-border bg-surface px-5 pb-3 pt-3">
         <nav className="mb-1 flex items-center gap-1 text-xs text-muted">
@@ -475,7 +488,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                       [
                         ['all', 'All'],
                         ['internal', 'Internal'],
-                        ['public', 'Customer-visible'],
+                        ['public', 'Client-visible'],
                       ] as const
                     ).map(([k, label]) => (
                       <Button key={k} size="sm" variant={noteFilter === k ? 'subtle' : 'ghost'} onClick={() => setNoteFilter(k)}>
@@ -489,22 +502,16 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                   {timeline.isLoading ? <PageLoader /> : <TimeEntriesPanel ticketId={id} items={items} onNew={() => setLogTime(true)} />}
                 </TabsContent>
                 <TabsContent value="activity" className="border-t border-border p-4">
-                  <div className="mb-3 flex flex-wrap gap-1">
-                    {(
-                      [
-                        ['all', 'Everything'],
-                        ['notes', 'All notes'],
-                        ['public', 'Customer-visible'],
-                        ['time', 'Time entries'],
-                        ['history', 'History'],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <Button key={k} size="sm" variant={filter === k ? 'subtle' : 'ghost'} onClick={() => setFilter(k)}>
-                        {label}
-                      </Button>
-                    ))}
-                  </div>
-                  {timeline.isLoading ? <PageLoader /> : <Timeline ticketId={id} items={items} filter={filter} />}
+                  <TimelineControls
+                    items={items}
+                    filter={filter}
+                    onFilter={setFilter}
+                    query={activityQuery}
+                    onQuery={setActivityQuery}
+                    oldestFirst={oldestFirst}
+                    onOldestFirst={setOldestFirst}
+                  />
+                  {timeline.isLoading ? <PageLoader /> : <Timeline ticketId={id} items={items} filter={filter} query={activityQuery} oldestFirst={oldestFirst} />}
                 </TabsContent>
                 <TabsContent value="files" className="border-t border-border p-4">
                   <Attachments entityType="ticket" entityId={id} canWrite={canWrite} onChange={refresh} />
@@ -530,6 +537,12 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
           <TicketChecklist ticketId={id} canWrite={canWrite} />
           <ContactCard t={t} canWrite={canWrite} onChange={(contactId) => update.mutate({ contactId })} />
           <DeviceCard t={t} canWrite={canWrite} onChange={(configurationItemId) => update.mutate({ configurationItemId })} />
+          <Card>
+            <CardHeader title={`Resources (${(t.assignedUserId ? 1 : 0) + (t.secondaryResources?.length ?? 0)})`} />
+            <CardBody>
+              <ResourcesCard t={t} canWrite={canWrite} onPatch={(p) => update.mutate(p)} />
+            </CardBody>
+          </Card>
           {t.tags.includes('atlas') && <AtlasTicketCard ticketId={t.id} />}
           <Card>
             <CardHeader title="Classification" />
@@ -942,11 +955,11 @@ function ContactCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: boo
   return (
     <Card>
       <CardHeader
-        title="Contact"
+        title="Company & contacts"
         actions={
           canWrite && (
             <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>
-              {editing ? 'Done' : 'Change'}
+              {editing ? 'Done' : 'Change contact'}
             </Button>
           )
         }
@@ -986,6 +999,7 @@ function ContactCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: boo
           {t.companyPhone && <span className="ml-auto text-xs text-muted">{t.companyPhone}</span>}
         </div>
         {t.locationName && <div className="text-xs text-muted">Location: {t.locationName}</div>}
+        <AdditionalContacts t={t} canWrite={canWrite} />
       </CardBody>
     </Card>
   );
@@ -1001,16 +1015,17 @@ function DeviceCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: bool
   return (
     <Card>
       <CardHeader
-        title="Configuration item"
+        title={`Configuration items (${(t.configurationItemId ? 1 : 0) + (t.additionalCis?.length ?? 0)})`}
         actions={
           canWrite && (
             <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}>
-              {editing ? 'Done' : t.configurationItemId ? 'Change' : 'Link device'}
+              {editing ? 'Done' : t.configurationItemId ? 'Change primary' : 'Set primary CI'}
             </Button>
           )
         }
       />
       <CardBody className="space-y-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Primary CI</div>
         {editing && <EntityPicker kind="ci" value={t.configurationItemId} label={ci.data?.name} filter={{ companyId: t.companyId }} onChange={(id) => onChange(id)} />}
         {t.configurationItemId && ci.data ? (
           <>
@@ -1033,8 +1048,9 @@ function DeviceCard({ t, canWrite, onChange }: { t: TicketDetail; canWrite: bool
             </div>
           </>
         ) : !t.configurationItemId ? (
-          <p className="text-xs text-muted">No device linked. Link the affected device to see live endpoint information.</p>
+          <p className="text-xs text-muted">No primary CI. Set the main affected device to see live endpoint information.</p>
         ) : null}
+        <AdditionalCis t={t} canWrite={canWrite} />
       </CardBody>
     </Card>
   );

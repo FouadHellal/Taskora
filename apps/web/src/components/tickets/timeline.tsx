@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Clock, Eye, EyeOff, FileText, GitBranch, Lock, Mail, Paperclip, Pencil, Plus, Sparkles, Trash2, UserCheck, Workflow } from 'lucide-react';
+import { ArrowRightLeft, Clock, Eye, EyeOff, FileText, GitBranch, Globe, Link2, Lock, Mail, MailOpen, Paperclip, Pencil, Plus, Sparkles, Trash2, UserCheck, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMinutes } from '@taskora/shared';
 import { api } from '@/lib/api';
 import { useMe } from '@/lib/auth';
-import { cn, fmtDateTime, fmtRelative } from '@/lib/utils';
+import { cn, fmtDateTime, fmtStamp, fmtTime } from '@/lib/utils';
 import { Avatar, Badge } from '../ui/misc';
 import { Button } from '../ui/button';
 import { Tooltip } from '../ui/overlays';
@@ -18,7 +18,7 @@ const FIELD_LABELS: Record<string, string> = {
   priorityId: 'priority',
   queueId: 'queue',
   contactId: 'contact',
-  configurationItemId: 'configuration item',
+  configurationItemId: 'primary CI',
   ticketTypeId: 'ticket type',
   issueTypeId: 'issue type',
   subIssueTypeId: 'sub-issue type',
@@ -35,6 +35,37 @@ const FIELD_LABELS: Record<string, string> = {
   locationId: 'location',
   projectId: 'project',
 };
+
+export type TimelineFilter = 'all' | 'notes' | 'public' | 'history' | 'time' | 'email';
+
+type NoteTimelineItem = Extract<TimelineItem, { kind: 'note' }>;
+
+const isEmail = (i: TimelineItem) => i.kind === 'note' && (i.note.kind === 'email' || i.note.kind === 'email_out');
+
+/** Which filter chips an item belongs to (used for the counts too). */
+export function matchesFilter(i: TimelineItem, filter: TimelineFilter) {
+  switch (filter) {
+    case 'notes':
+      return i.kind === 'note';
+    case 'public':
+      return i.kind === 'note' && i.note.visibility === 'public';
+    case 'history':
+      return i.kind === 'event' || i.kind === 'attachment';
+    case 'time':
+      return i.kind === 'time';
+    case 'email':
+      return isEmail(i);
+    default:
+      return true;
+  }
+}
+
+function searchText(i: TimelineItem): string {
+  if (i.kind === 'note') return `${i.userName ?? ''} ${i.contactName ?? ''} ${i.note.body} ${i.note.emailSubject ?? ''} ${i.note.emailFrom ?? ''}`;
+  if (i.kind === 'time') return `${i.userName ?? ''} ${i.entry.description} ${i.entry.internalNotes ?? ''} ${i.entry.workTypeName ?? ''}`;
+  if (i.kind === 'attachment') return `${i.userName ?? ''} ${i.file.fileName}`;
+  return `${i.userName ?? ''} ${i.event.type} ${JSON.stringify(i.event.data)}`;
+}
 
 function describeEvent(type: string, d: Record<string, unknown>): { icon: typeof Clock; text: React.ReactNode } {
   switch (type) {
@@ -63,6 +94,31 @@ function describeEvent(type: string, d: Record<string, unknown>): { icon: typeof
       if (d.field === 'dueAt') return { icon: Pencil, text: <>changed the due date{d.to ? <> to <b>{fmtDateTime(String(d.to))}</b></> : <> (cleared)</>}</> };
       if (typeof d.to === 'string' || typeof d.to === 'number') return { icon: Pencil, text: <>changed {field} to <b>{String(d.to).slice(0, 80)}</b></> };
       return { icon: Pencil, text: <>updated the {field}</> };
+    }
+    case 'links_changed': {
+      const added = (d.added as string[] | undefined) ?? [];
+      const removed = (d.removed as string[] | undefined) ?? [];
+      const what = String(d.what ?? 'link');
+      return {
+        icon: Link2,
+        text: (
+          <>
+            {added.length > 0 && (
+              <>
+                added {what}
+                {added.length > 1 ? 's' : ''} <b>{added.join(', ')}</b>
+              </>
+            )}
+            {added.length > 0 && removed.length > 0 && '; '}
+            {removed.length > 0 && (
+              <>
+                removed {what}
+                {removed.length > 1 ? 's' : ''} <b>{removed.join(', ')}</b>
+              </>
+            )}
+          </>
+        ),
+      };
     }
     case 'time_added':
       return { icon: Clock, text: <>logged {formatMinutes(Number(d.minutes))}</> };
@@ -99,15 +155,84 @@ function describeEvent(type: string, d: Record<string, unknown>): { icon: typeof
   }
 }
 
-export function Timeline({ ticketId, items, filter }: { ticketId: number; items: TimelineItem[]; filter: 'all' | 'notes' | 'public' | 'history' | 'time' }) {
-  const visible = items.filter((i) => {
-    if (filter === 'notes') return i.kind === 'note';
-    if (filter === 'public') return i.kind === 'note' && i.note.visibility === 'public';
-    if (filter === 'history') return i.kind === 'event';
-    if (filter === 'time') return i.kind === 'time';
-    return true;
-  });
-  if (!visible.length) return <p className="py-8 text-center text-xs text-muted">Nothing here yet.</p>;
+const FILTERS: [TimelineFilter, string][] = [
+  ['all', 'Everything'],
+  ['notes', 'Notes'],
+  ['public', 'Client-visible'],
+  ['email', 'E-mails'],
+  ['time', 'Time entries'],
+  ['history', 'History'],
+];
+
+/** Filter chips (with counts), search and sort order for the activity feed. */
+export function TimelineControls({
+  items,
+  filter,
+  onFilter,
+  query,
+  onQuery,
+  oldestFirst,
+  onOldestFirst,
+}: {
+  items: TimelineItem[];
+  filter: TimelineFilter;
+  onFilter: (f: TimelineFilter) => void;
+  query: string;
+  onQuery: (q: string) => void;
+  oldestFirst: boolean;
+  onOldestFirst: (v: boolean) => void;
+}) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-1">
+      {FILTERS.map(([k, label]) => {
+        const n = items.filter((i) => matchesFilter(i, k)).length;
+        return (
+          <Button key={k} size="sm" variant={filter === k ? 'subtle' : 'ghost'} aria-pressed={filter === k} onClick={() => onFilter(k)}>
+            {label}
+            <span className={cn('tabular-nums', filter === k ? 'text-foreground' : 'text-subtle')}>{n}</span>
+          </Button>
+        );
+      })}
+      <div className="ml-auto flex w-full items-center gap-1 sm:w-auto">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder="Search activity"
+          aria-label="Search activity"
+          className="h-8 min-w-0 flex-1 rounded-[var(--radius)] border border-border bg-surface px-2 text-[13px] outline-none focus:border-primary sm:w-48 sm:flex-none"
+        />
+        <select
+          aria-label="Sort order"
+          value={oldestFirst ? 'oldest' : 'newest'}
+          onChange={(e) => onOldestFirst(e.target.value === 'oldest')}
+          className="h-8 rounded-[var(--radius)] border border-border bg-surface px-1.5 text-[13px]"
+        >
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+export function Timeline({
+  ticketId,
+  items,
+  filter,
+  query = '',
+  oldestFirst = false,
+}: {
+  ticketId: number;
+  items: TimelineItem[];
+  filter: TimelineFilter;
+  query?: string;
+  oldestFirst?: boolean;
+}) {
+  const q = query.trim().toLowerCase();
+  let visible = items.filter((i) => matchesFilter(i, filter) && (!q || searchText(i).toLowerCase().includes(q)));
+  if (oldestFirst) visible = [...visible].reverse();
+  if (!visible.length) return <p className="py-8 text-center text-xs text-muted">{q ? 'Nothing matches your search.' : 'Nothing here yet.'}</p>;
   return (
     <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[11px] before:top-2 before:w-px before:bg-border">
       {visible.map((item) => (
@@ -117,34 +242,17 @@ export function Timeline({ ticketId, items, filter }: { ticketId: number; items:
           ) : item.kind === 'event' ? (
             <EventItem item={item} />
           ) : item.kind === 'time' ? (
-            <div className="flex items-start gap-2 text-[12px]">
-              <span className="absolute left-0 flex size-6 items-center justify-center rounded-full border border-border bg-surface text-info">
-                <Clock className="size-3" />
-              </span>
-              <div className="min-w-0 flex-1 rounded-md border border-border bg-info-soft/40 px-3 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{item.userName}</span>
-                  <span className="text-muted">logged</span>
-                  <Badge tone="info">{formatMinutes(item.entry.durationMinutes)}</Badge>
-                  {item.entry.workTypeName && <span className="text-muted">{item.entry.workTypeName}</span>}
-                  {item.entry.contractCovered ? <Badge>Contract</Badge> : item.entry.billable ? <Badge tone="success">Billable</Badge> : <Badge>Non-billable</Badge>}
-                  <span className="ml-auto text-[11px] text-subtle" title={fmtDateTime(item.at)}>
-                    {fmtRelative(item.at)}
-                  </span>
-                </div>
-                <NoteBody text={item.entry.description} className="mt-1 text-[13px]" />
-              </div>
-            </div>
+            <TimeItem item={item} />
           ) : (
-            <div className="flex items-center gap-2 text-[12px] text-muted">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
               <span className="absolute left-0 flex size-6 items-center justify-center rounded-full border border-border bg-surface">
                 <Paperclip className="size-3" />
               </span>
-              <span className="font-medium text-foreground">{item.userName}</span> attached
-              <a href={`/api/v1/attachments/file/${item.file.id}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                <FileText className="size-3" /> {item.file.fileName}
+              <span className="font-medium text-foreground">{item.userName ?? 'System'}</span> attached
+              <a href={`/api/v1/attachments/file/${item.file.id}`} className="inline-flex min-w-0 items-center gap-1 text-primary hover:underline">
+                <FileText className="size-3 shrink-0" /> <span className="truncate">{item.file.fileName}</span>
               </a>
-              <span className="ml-auto text-[11px] text-subtle">{fmtRelative(item.at)}</span>
+              <span className="ml-auto text-[11px] text-subtle">{fmtStamp(item.at)}</span>
             </div>
           )}
         </li>
@@ -152,8 +260,6 @@ export function Timeline({ ticketId, items, filter }: { ticketId: number; items:
     </ol>
   );
 }
-
-type NoteTimelineItem = Extract<TimelineItem, { kind: 'note' }>;
 
 /** Notes only, newest first (the timeline is already sorted that way). */
 export function NotesList({ ticketId, items, visibility = 'all' }: { ticketId: number; items: TimelineItem[]; visibility?: 'all' | 'internal' | 'public' }) {
@@ -170,24 +276,97 @@ export function NotesList({ ticketId, items, visibility = 'all' }: { ticketId: n
   );
 }
 
+function Stamp({ at }: { at: string }) {
+  return <span className="text-[11px] tabular-nums text-subtle">{fmtStamp(at)}</span>;
+}
+
 function EventItem({ item }: { item: Extract<TimelineItem, { kind: 'event' }> }) {
   const { icon: Icon, text } = describeEvent(item.event.type, item.event.data);
   return (
-    <div className="flex items-center gap-2 py-0.5 text-[12px] text-muted">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-[12px] text-muted">
       <span className="absolute left-0 flex size-6 items-center justify-center rounded-full border border-border bg-surface">
         <Icon className="size-3" />
       </span>
-      <span>
+      <span className="min-w-0">
         <span className="font-medium text-foreground">{item.userName ?? 'System'}</span> {text}
       </span>
-      <Tooltip content={fmtDateTime(item.at)}>
-        <span className="ml-auto shrink-0 text-[11px] text-subtle">{fmtRelative(item.at)}</span>
-      </Tooltip>
+      <span className="ml-auto shrink-0">
+        <Stamp at={item.at} />
+      </span>
     </div>
   );
 }
 
-function NoteItem({ ticketId, item }: { ticketId: number; item: Extract<TimelineItem, { kind: 'note' }> }) {
+function TimeItem({ item }: { item: Extract<TimelineItem, { kind: 'time' }> }) {
+  const e = item.entry;
+  const end = e.endedAt ?? new Date(new Date(e.startedAt).getTime() + e.durationMinutes * 60_000).toISOString();
+  return (
+    <div className="text-[12px]">
+      <span className="absolute left-0 top-1 flex size-6 items-center justify-center rounded-full border border-info/40 bg-info-soft text-info">
+        <Clock className="size-3" />
+      </span>
+      <div className="min-w-0 rounded-[var(--radius)] border border-l-[3px] border-border border-l-info bg-surface">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2/60 px-3 py-1.5">
+          <span className="font-semibold text-info">Time entry</span>
+          <span className="font-medium">{item.userName}</span>
+          <span className="tabular-nums text-muted">
+            {fmtTime(e.startedAt)} – {fmtTime(end)} ({(e.durationMinutes / 60).toFixed(2)} h)
+          </span>
+          {e.workTypeName && <Badge>{e.workTypeName}</Badge>}
+          {e.contractCovered ? <Badge>Contract</Badge> : e.billable ? <Badge tone="success">Billable</Badge> : <Badge>Non-billable</Badge>}
+          <span className="ml-auto">
+            <Stamp at={item.at} />
+          </span>
+        </div>
+        <div className="px-3 py-2">
+          {e.description ? <NoteBody text={e.description} className="text-[13px]" /> : <p className="text-xs text-muted">No summary.</p>}
+          {e.internalNotes && (
+            <div className="mt-2 rounded border border-border bg-surface-2/50 px-2 py-1.5">
+              <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-subtle">
+                <Lock className="size-3" /> Internal notes
+              </div>
+              <NoteBody text={e.internalNotes} className="text-[12px]" />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Type label and colour of a note, so internal, client-visible and client-written notes never look alike. */
+function noteStyle(item: NoteTimelineItem) {
+  const n = item.note;
+  const fromClient = !!item.contactName || n.kind === 'portal' || (n.kind === 'email' && !item.userName);
+  if (n.kind === 'insight') return { label: 'Automatic analysis', icon: Sparkles, bar: 'border-l-violet-500', text: 'text-violet-600 dark:text-violet-300', fromClient };
+  if (fromClient && n.kind === 'email') return { label: 'E-mail from client', icon: MailOpen, bar: 'border-l-warning', text: 'text-warning', fromClient };
+  if (fromClient) return { label: 'Client reply (portal)', icon: Globe, bar: 'border-l-warning', text: 'text-warning', fromClient };
+  if (n.kind === 'email_out') return { label: 'E-mail sent', icon: Mail, bar: 'border-l-primary', text: 'text-primary', fromClient };
+  if (n.visibility === 'public') return { label: 'Client-visible note', icon: Eye, bar: 'border-l-primary', text: 'text-primary', fromClient };
+  if (n.kind === 'automation') return { label: 'System note', icon: Workflow, bar: 'border-l-border-strong', text: 'text-muted', fromClient };
+  return { label: 'Internal note', icon: Lock, bar: 'border-l-border-strong', text: 'text-muted', fromClient };
+}
+
+function EmailHeader({ note }: { note: NoteTimelineItem['note'] }) {
+  if (!note.emailFrom && !note.emailSubject && !note.emailTo?.length) return null;
+  const row = (label: string, v: string | null | undefined) =>
+    v ? (
+      <div className="flex gap-2">
+        <dt className="w-14 shrink-0 text-subtle">{label}</dt>
+        <dd className="min-w-0 break-words">{v}</dd>
+      </div>
+    ) : null;
+  return (
+    <dl className="mb-2 space-y-0.5 rounded border border-border bg-surface-2/50 px-2 py-1.5 text-[12px]">
+      {row('From', note.emailFrom)}
+      {row('To', note.emailTo?.join(', '))}
+      {row('Cc', note.emailCc?.join(', '))}
+      {row('Subject', note.emailSubject)}
+    </dl>
+  );
+}
+
+function NoteItem({ ticketId, item }: { ticketId: number; item: NoteTimelineItem }) {
   const me = useMe();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -207,9 +386,12 @@ function NoteItem({ ticketId, item }: { ticketId: number; item: Extract<Timeline
     mutationFn: () => api.delete(`/tickets/${ticketId}/notes/${item.note.id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['timeline', ticketId] }),
   });
+  const style = noteStyle(item);
   const insight = item.note.kind === 'insight';
-  const fromClient = !!item.contactName || item.note.kind === 'portal' || (item.note.kind === 'email' && !item.userName);
-  const author = item.userName ?? item.contactName ?? (insight ? 'Taskora assistant' : fromClient ? 'Client' : 'Automation');
+  const author = item.userName ?? item.contactName ?? (insight ? 'Taskora assistant' : style.fromClient ? 'Client' : 'Automation');
+  const edited = item.note.updatedAt && new Date(item.note.updatedAt).getTime() - new Date(item.note.createdAt).getTime() > 60_000;
+  // E-mails received from clients keep their own formatting; everything typed in Taskora is Markdown.
+  const plain = item.note.kind === 'email' && style.fromClient;
   return (
     <div className="group">
       <span className="absolute left-0 top-1">
@@ -221,64 +403,63 @@ function NoteItem({ ticketId, item }: { ticketId: number; item: Extract<Timeline
           <Avatar name={author} />
         )}
       </span>
-      <div
-        className={cn(
-          'rounded-md border px-3 py-2',
-          isPublic ? 'border-primary/30 bg-primary-soft/30' : 'border-border bg-surface',
-          item.note.kind === 'automation' && 'border-dashed',
-          insight && 'border-violet-500/30 bg-violet-500/5',
-        )}
-      >
-        <div className="mb-1 flex flex-wrap items-center gap-2 text-[12px]">
+      <div className={cn('rounded-[var(--radius)] border border-l-[3px] border-border bg-surface', style.bar)}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2/60 px-3 py-1.5 text-[12px]">
+          <span className={cn('inline-flex items-center gap-1 font-semibold', style.text)}>
+            <style.icon className="size-3.5" /> {style.label}
+          </span>
           <span className="font-medium">{author}</span>
-          {fromClient && <Badge tone="warning">{item.note.kind === 'email' ? 'Client · e-mail' : 'Client · portal'}</Badge>}
-          {insight && <Badge color="#7c3aed">Automatic analysis</Badge>}
-          {isPublic ? (
-            <Badge tone="primary">
-              <Eye className="size-3" /> Customer-visible
-            </Badge>
-          ) : (
-            <Badge>
-              <Lock className="size-3" /> Internal
-            </Badge>
-          )}
-          {item.note.kind === 'email_out' && (
-            <Badge tone="info">
-              <Mail className="size-3" /> E-mail sent
-            </Badge>
+          {isPublic && !style.fromClient && item.note.kind !== 'email_out' && (
+            <Tooltip content="The client can see this note in the portal">
+              <span className="inline-flex items-center gap-0.5 text-[11px] text-primary">
+                <Eye className="size-3" /> Client can see
+              </span>
+            </Tooltip>
           )}
           <Tooltip content={fmtDateTime(item.at)}>
-            <span className="text-[11px] text-subtle">{fmtRelative(item.at)}</span>
+            <span>
+              <Stamp at={item.at} />
+            </span>
           </Tooltip>
+          {edited && <span className="text-[11px] text-subtle">(edited)</span>}
           {canEdit && !editing && (
-            <span className="ml-auto hidden gap-0.5 group-hover:flex">
-              <Button size="icon-sm" variant="ghost" onClick={() => setEditing(true)} aria-label="Edit note">
-                <Pencil />
-              </Button>
-              <Button size="icon-sm" variant="ghost" onClick={() => save.mutate({ visibility: isPublic ? 'internal' : 'public' })} aria-label="Toggle visibility">
-                {isPublic ? <EyeOff /> : <Eye />}
-              </Button>
-              <Button size="icon-sm" variant="ghost" onClick={() => confirm('Delete this note?') && remove.mutate()} aria-label="Delete note">
-                <Trash2 />
-              </Button>
+            <span className="ml-auto flex gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <Tooltip content="Edit note">
+                <Button size="icon-sm" variant="ghost" onClick={() => setEditing(true)} aria-label="Edit note">
+                  <Pencil />
+                </Button>
+              </Tooltip>
+              <Tooltip content={isPublic ? 'Make internal' : 'Make client-visible'}>
+                <Button size="icon-sm" variant="ghost" onClick={() => save.mutate({ visibility: isPublic ? 'internal' : 'public' })} aria-label={isPublic ? 'Make internal' : 'Make client-visible'}>
+                  {isPublic ? <EyeOff /> : <Eye />}
+                </Button>
+              </Tooltip>
+              <Tooltip content="Delete note">
+                <Button size="icon-sm" variant="ghost" onClick={() => confirm('Delete this note?') && remove.mutate()} aria-label="Delete note">
+                  <Trash2 />
+                </Button>
+              </Tooltip>
             </span>
           )}
         </div>
-        {editing ? (
-          <div className="space-y-2">
-            <ImageTextarea ticketId={ticketId} value={body} onValueChange={setBody} onBusyChange={setBusy} rows={4} />
-            <div className="flex gap-2">
-              <Button size="sm" variant="primary" loading={save.isPending} disabled={busy || !body.trim()} onClick={() => save.mutate({ body })}>
-                Save
-              </Button>
-              <Button size="sm" onClick={() => setEditing(false)}>
-                Cancel
-              </Button>
+        <div className="px-3 py-2">
+          {(item.note.kind === 'email' || item.note.kind === 'email_out') && <EmailHeader note={item.note} />}
+          {editing ? (
+            <div className="space-y-2">
+              <ImageTextarea ticketId={ticketId} value={body} onValueChange={setBody} onBusyChange={setBusy} rows={5} autoFocus />
+              <div className="flex gap-2">
+                <Button size="sm" variant="primary" loading={save.isPending} disabled={busy || !body.trim()} onClick={() => save.mutate({ body })}>
+                  Save note
+                </Button>
+                <Button size="sm" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <NoteBody text={item.note.body} className="text-[13px]" />
-        )}
+          ) : (
+            <NoteBody text={item.note.body} plain={plain} className="text-[13px]" />
+          )}
+        </div>
       </div>
     </div>
   );

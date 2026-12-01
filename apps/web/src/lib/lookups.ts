@@ -69,6 +69,8 @@ export interface Lookups {
   slaPolicies: (Named & { isDefault: boolean })[];
   users: LookupUser[];
   customFields: CustomFieldDef[];
+  resourceRoles?: (Named & { hourlyRate: number | null })[];
+  liveLinks?: (Named & { entityType: 'ticket' | 'company' | 'contact' | 'ci'; urlTemplate: string; openInNewTab: boolean })[];
 }
 
 export function useLookups() {
