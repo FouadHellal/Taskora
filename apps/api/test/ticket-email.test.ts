@@ -96,7 +96,8 @@ describe('e-mail from a ticket', () => {
 
     const [note] = await ctx.db.select().from(schema.ticketNotes).where(eq(schema.ticketNotes.id, res.body.noteId));
     expect(note).toMatchObject({ visibility: 'public', kind: 'email_out' });
-    expect(note!.body).toContain('To: a@send.example, b@send.example');
+    expect(note).toMatchObject({ emailTo: ['a@send.example', 'b@send.example'], body: 'We replaced the toner.' });
+    expect(note!.emailSubject).toBeTruthy();
     const events = await ctx.db.select().from(schema.ticketEvents).where(eq(schema.ticketEvents.ticketId, t.body.id));
     expect(events.find((e) => e.type === 'email_sent')?.data).toMatchObject({ subject: m.subject, cc: ['boss@send.example'] });
     // A customer-visible message counts as the first response.

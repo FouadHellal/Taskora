@@ -27,6 +27,10 @@ export interface InboundMessage {
   subject?: string | null;
   text?: string | null;
   attachments?: { fileName: string; contentType: string; content: Buffer }[];
+  to?: string[];
+  cc?: string[];
+  /** The original message (.eml), kept on the ticket. */
+  raw?: Buffer | null;
 }
 
 const BLOCKED_EXT = new Set(['.exe', '.bat', '.cmd', '.com', '.msi', '.scr', '.ps1', '.vbs', '.js', '.jar', '.dll', '.sh', '.hta', '.html', '.htm', '.svg']);
@@ -47,6 +51,7 @@ export function stripQuotedReply(text: string): string {
 async function storeAttachments(db: Tx, config: Config, ticketId: number, files: InboundMessage['attachments'] = []) {
   const root = resolve(config.UPLOAD_DIR);
   let stored = 0;
+  let lastId: number | null = null;
   for (const f of files) {
     const name = (f.fileName || 'attachment').replace(/[\\/\0]/g, '_').slice(0, 200);
     const ext = extname(name).toLowerCase();
@@ -54,20 +59,34 @@ async function storeAttachments(db: Tx, config: Config, ticketId: number, files:
     const key = `${new Date().toISOString().slice(0, 7)}/${randomUUID()}${ext}`;
     await mkdir(join(root, key.split('/')[0]!), { recursive: true });
     await writeFile(join(root, key), f.content, { flag: 'wx' });
-    await db.insert(s.attachments).values({
-      entityType: 'ticket',
-      entityId: ticketId,
-      fileName: name,
-      mimeType: f.contentType || 'application/octet-stream',
-      sizeBytes: f.content.length,
-      storageKey: key,
-      sha256: createHash('sha256').update(f.content).digest('hex'),
-      uploadedById: null,
-    });
+    const [row] = await db
+      .insert(s.attachments)
+      .values({
+        entityType: 'ticket',
+        entityId: ticketId,
+        fileName: name,
+        mimeType: f.contentType || 'application/octet-stream',
+        sizeBytes: f.content.length,
+        storageKey: key,
+        sha256: createHash('sha256').update(f.content).digest('hex'),
+        uploadedById: null,
+      })
+      .returning({ id: s.attachments.id });
+    lastId = row!.id;
     stored++;
   }
-  return stored;
+  return { stored, lastId };
 }
+
+/** Keeps the original message on the ticket as "email-YYYYMMDD-HHmm.eml"; returns its attachment id. */
+async function storeRawEmail(db: Tx, config: Config, ticketId: number, raw: Buffer | null | undefined) {
+  if (!raw?.length) return null;
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  const r = await storeAttachments(db, config, ticketId, [{ fileName: `email-${stamp}.eml`, contentType: 'message/rfc822', content: raw }]);
+  return r.lastId;
+}
+
+const sender_ = (m: InboundMessage) => (m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress);
 
 export interface SenderMatch {
   companyId: number;
@@ -164,12 +183,15 @@ export async function processInboundEmail(db: Db, config: Config, msg: InboundMe
           (await resolveSender(db, email, { fromName: msg.fromName })));
       if (sender?.createdContact) detail = `New contact created: ${sender.createdContact}`;
       const known = !!staff || !!sender?.contactId;
+      const senderLabel = sender_(msg);
       await db.transaction(async (tx) => {
+        const emlAttachmentId = await storeRawEmail(tx, config, ticket.id, msg.raw);
         await addTicketNote({ db: tx, userId: staff?.id ?? null }, ticket.id, {
           body: known ? body || '(empty message)' : `E-mail from ${msg.fromName ? `${msg.fromName} <${msg.fromAddress}>` : msg.fromAddress}:\n\n${body || '(empty message)'}`,
           visibility: 'public',
           kind: 'email',
           contactId: staff ? null : (sender?.contactId ?? null),
+          email: { from: senderLabel, to: msg.to ?? [], cc: msg.cc ?? [], subject, emlAttachmentId },
         });
         const [status] = await tx.select().from(s.ticketStatuses).where(eq(s.ticketStatuses.id, ticket.statusId));
         if (!staff && status && ['waiting', 'resolved', 'closed'].includes(status.category)) {
@@ -214,6 +236,7 @@ export async function processInboundEmail(db: Db, config: Config, msg: InboundMe
       },
     );
     await storeAttachments(tx, config, t.id, msg.attachments);
+    await storeRawEmail(tx, config, t.id, msg.raw);
     await log('created', t.id, sender ? (sender.createdContact ? `New contact created: ${sender.createdContact}` : undefined) : 'Unknown sender — placed in the fallback company', tx);
     return t;
   });
@@ -255,6 +278,9 @@ export async function pollInbox(db: Db, config: Config, log: (msg: string) => vo
           subject: parsed.subject ?? '',
           text: parsed.text ?? '',
           attachments: parsed.attachments.map((a) => ({ fileName: a.filename ?? 'attachment', contentType: a.contentType, content: a.content })),
+          to: addressList(parsed.to),
+          cc: addressList(parsed.cc),
+          raw: Buffer.isBuffer(message.source) ? message.source : Buffer.from(message.source),
         });
         log(`message ${uid}: ${r.status}${r.ticketId ? ` ticket ${r.ticketId}` : ''}`);
         processed++;
@@ -274,4 +300,10 @@ export async function pollInbox(db: Db, config: Config, log: (msg: string) => vo
     await client.logout().catch(() => undefined);
   }
   return { processed };
+}
+
+/** Plain addresses of a parsed To/Cc header (one or several address objects). */
+function addressList(v: unknown): string[] {
+  const list = (Array.isArray(v) ? v : v ? [v] : []) as { value?: { address?: string; name?: string }[] }[];
+  return list.flatMap((a) => (a.value ?? []).map((x) => (x.name ? `${x.name} <${x.address}>` : (x.address ?? '')))).filter(Boolean);
 }

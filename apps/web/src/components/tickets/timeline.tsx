@@ -366,6 +366,13 @@ function EmailHeader({ note }: { note: NoteTimelineItem['note'] }) {
       {row('To', note.emailTo?.join(', '))}
       {row('Cc', note.emailCc?.join(', '))}
       {row('Subject', note.emailSubject)}
+      {note.emlAttachmentId ? (
+        <div className="pt-0.5">
+          <a href={`/api/v1/attachments/file/${note.emlAttachmentId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
+            <FileText className="size-3" /> Original e-mail (.eml)
+          </a>
+        </div>
+      ) : null}
     </dl>
   );
 }

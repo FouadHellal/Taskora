@@ -206,8 +206,13 @@ export async function emailRoutes(app: FastifyInstance) {
     const result = await app.db.transaction(async (tx) => {
       let noteId: number | null = null;
       if (input.saveAsNote) {
-        const header = [`To: ${to.valid.join(', ')}`, cc.valid.length ? `Cc: ${cc.valid.join(', ')}` : null, `Subject: ${subject}`].filter(Boolean).join('\n');
-        const note = await addTicketNote({ db: tx, userId: me.id }, id, { body: `${header}\n\n${input.body}`, visibility: 'public', statusId: input.statusId ?? null, kind: 'email_out' });
+        const note = await addTicketNote({ db: tx, userId: me.id }, id, {
+          body: input.body,
+          visibility: 'public',
+          statusId: input.statusId ?? null,
+          kind: 'email_out',
+          email: { from: smtp.from || null, to: to.valid, cc: cc.valid, subject },
+        });
         noteId = note.id;
       }
       await tx.insert(s.ticketEvents).values({ ticketId: id, userId: me.id, type: 'email_sent', data: { ...recipients, subject, noteId, attachments: files.map((f) => f.fileName) } });

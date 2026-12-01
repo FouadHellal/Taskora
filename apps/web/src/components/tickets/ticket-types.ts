@@ -149,6 +149,7 @@ export type TimelineItem =
         emailTo?: string[] | null;
         emailCc?: string[] | null;
         emailSubject?: string | null;
+        emlAttachmentId?: number | null;
       };
     }
   | { kind: 'event'; id: string; at: string; userName: string | null; event: { id: number; type: string; data: Record<string, unknown>; createdAt: string } }

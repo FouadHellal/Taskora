@@ -183,3 +183,29 @@ describe('company billing contact', () => {
     expect((await admin.get(`/api/v1/companies/${companyId}`)).body.billingContactName).toBe('Billing Person');
   });
 });
+
+describe('inbound e-mail header and original message', () => {
+  it('keeps From/To/Cc/Subject on the note and the original .eml on the ticket', async () => {
+    const contact = await makeContact(admin, companyId, 'Eml', 'Sender');
+    await admin.patch(`/api/v1/contacts/${contact.id}`, { email: 'eml.sender@lesaures.com' });
+    const t = (await admin.post('/api/v1/tickets', { title: 'Mail with header', companyId, contactId: contact.id })).body;
+    const raw = Buffer.from(`From: Eml Sender <eml.sender@lesaures.com>\r\nSubject: Re: [${t.ticketNumber}] Mail with header\r\n\r\nHello`);
+    const r = await processInboundEmail(ctx.db, config, {
+      messageId: '<eml-test@example>',
+      fromAddress: 'eml.sender@lesaures.com',
+      fromName: 'Eml Sender',
+      subject: `Re: [${t.ticketNumber}] Mail with header`,
+      text: 'Hello',
+      to: ['support@example.test'],
+      cc: ['boss@lesaures.com'],
+      raw,
+    });
+    expect(r.status).toBe('appended');
+    const note = (await admin.get(`/api/v1/tickets/${t.id}/timeline`)).body.data.find((i: any) => i.kind === 'note' && i.note.kind === 'email').note;
+    expect(note).toMatchObject({ emailFrom: 'Eml Sender <eml.sender@lesaures.com>', emailTo: ['support@example.test'], emailCc: ['boss@lesaures.com'] });
+    expect(note.emailSubject).toContain(t.ticketNumber);
+    const files = (await admin.get(`/api/v1/attachments/ticket/${t.id}`)).body.data;
+    const eml = files.find((f: any) => f.id === note.emlAttachmentId);
+    expect(eml.fileName).toMatch(/^email-\d{8}-\d{4}\.eml$/);
+  });
+});
