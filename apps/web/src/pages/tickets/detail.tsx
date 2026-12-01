@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlarmClock,
+  GitMerge,
   AppWindow,
   ChevronDown,
   ExternalLink,
@@ -64,6 +66,10 @@ import { ChangesPanel } from '@/components/record/changes-panel';
 import { fillLiveLink } from '@/lib/live-links';
 import { SlaTimeline } from '@/components/tickets/sla-timeline';
 import { ReferencesCard } from '@/components/tickets/references-card';
+import { HistoryCard } from '@/components/tickets/history-card';
+import { SnoozeDialog } from '@/components/tickets/snooze-dialog';
+import { ProblemCard, ProblemLinkDialog } from '@/components/tickets/problem-card';
+import { ChargesPanel, chargesKey } from '@/components/tickets/charges-panel';
 
 interface CiSummary {
   id: number;
@@ -82,7 +88,7 @@ interface CiSummary {
 }
 
 /* The main area's tabs; the last chosen one is remembered per user. */
-const BASE_TABS = ['notes', 'time', 'activity', 'files', 'related', 'kb', 'changes'];
+const BASE_TABS = ['notes', 'time', 'activity', 'files', 'charges', 'related', 'kb', 'changes'];
 const TAB_STORAGE = 'taskora-ticket-tab';
 
 function readTab(pref: unknown): string {
@@ -118,9 +124,12 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
   const timeline = useQuery({ queryKey: ['timeline', id], queryFn: () => api.get<{ data: TimelineItem[] }>(`/tickets/${id}/timeline`) });
   const attachments = useQuery({ queryKey: ['attachments', 'ticket', id], queryFn: () => api.get<{ data: AttachmentRow[] }>(`/attachments/ticket/${id}`) });
   const relations = useQuery({ queryKey: ['relations', id], queryFn: () => api.get<{ data: Relation[] }>(`/tickets/${id}/relations`) });
+  const charges = useQuery({ queryKey: chargesKey(id), queryFn: () => api.get<{ data: unknown[] }>(`/tickets/${id}/charges`) });
   const changes = useQuery({ queryKey: ['ticket-changes', id], queryFn: () => api.get<{ data: unknown[] }>(`/tickets/${id}/changes`) });
   const articles = useQuery({ queryKey: ['ticket-kb', id], queryFn: () => api.get<{ data: { id: number; articleNumber: string; title: string }[] }>(`/tickets/${id}/kb`) });
   const [filter, setFilter] = useState<TimelineFilter>('all');
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [problemOpen, setProblemOpen] = useState(false);
   const [activityQuery, setActivityQuery] = useState('');
   const [oldestFirst, setOldestFirst] = useState(false);
   const [noteFilter, setNoteFilter] = useState<'all' | 'internal' | 'public'>('all');
@@ -330,6 +339,16 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                 <Copy /> Merge into another ticket…
               </DropdownItem>
             )}
+            {canWrite && !isDone && (
+              <DropdownItem onSelect={() => setSnoozeOpen(true)}>
+                <AlarmClock /> Snooze until…
+              </DropdownItem>
+            )}
+            {canWrite && !(t.incidents?.length > 0) && (
+              <DropdownItem onSelect={() => setProblemOpen(true)}>
+                <GitMerge /> {t.problemTicketId ? 'Change problem ticket…' : 'Link to a problem ticket…'}
+              </DropdownItem>
+            )}
             <DropdownItem onSelect={() => jumpTo('changes')}>
               <History /> Ticket history (changes)
             </DropdownItem>
@@ -380,6 +399,19 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
           </Tooltip>
         </span>
       </RecordToolbar>
+      {t.snoozedUntil && new Date(t.snoozedUntil).getTime() > Date.now() && (
+        <div role="status" className="flex flex-wrap items-center gap-2 border-b border-info/30 bg-info-soft px-4 py-2 text-[13px] text-info">
+          <AlarmClock className="size-4 shrink-0" />
+          <span>
+            Snoozed until <b>{fmtStamp(t.snoozedUntil)}</b>: hidden from queues and the board until then.
+          </span>
+          {canWrite && (
+            <Button size="sm" className="ml-auto" onClick={() => update.mutate({ snoozedUntil: null })}>
+              Wake up now
+            </Button>
+          )}
+        </div>
+      )}
       {t.companyAlertTicketDetail && <AlertBanner title={t.companyName}>{t.companyAlertTicketDetail}</AlertBanner>}
       {t.contactAlertTicketDetail && <AlertBanner title={t.contactName ?? 'Contact'}>{t.contactAlertTicketDetail}</AlertBanner>}
       {(t.additionalContacts ?? [])
@@ -542,6 +574,9 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                     <TabsTrigger value="files" count={attachments.data?.data.length}>
                       Attachments
                     </TabsTrigger>
+                    <TabsTrigger value="charges" count={charges.data?.data.length}>
+                      Charges
+                    </TabsTrigger>
                     <TabsTrigger value="related" count={relations.data?.data.length}>
                       Related tickets
                     </TabsTrigger>
@@ -594,6 +629,9 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
                 <TabsContent value="files" className="border-t border-border p-4">
                   <Attachments entityType="ticket" entityId={id} canWrite={canWrite} onChange={refresh} />
                 </TabsContent>
+                <TabsContent value="charges" className="border-t border-border p-4">
+                  <ChargesPanel ticketId={id} canWrite={canWrite} />
+                </TabsContent>
                 <TabsContent value="related" className="border-t border-border p-4">
                   <RelatedTickets ticket={t} canWrite={canWrite} />
                 </TabsContent>
@@ -624,6 +662,8 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
               <ResourcesCard t={t} canWrite={canWrite} onPatch={(p) => update.mutate(p)} />
             </CardBody>
           </Card>
+          <ProblemCard t={t} canWrite={canWrite} onPatch={(p) => update.mutate(p)} />
+          <HistoryCard t={t} />
           {t.tags.includes('atlas') && <AtlasTicketCard ticketId={t.id} />}
           <Card>
             <CardHeader title="Classification" />
@@ -715,6 +755,39 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
       </div>
       </div>
       <LogTimeDialog open={logTime} onOpenChange={setLogTime} ticketId={id} />
+      <ProblemLinkDialog
+        open={problemOpen}
+        onOpenChange={setProblemOpen}
+        ticketId={id}
+        loading={update.isPending}
+        onLink={(problemTicketId) =>
+          update.mutate(
+            { problemTicketId },
+            {
+              onSuccess: () => {
+                setProblemOpen(false);
+                toast.success('Linked to the problem ticket');
+              },
+            },
+          )
+        }
+      />
+      <SnoozeDialog
+        open={snoozeOpen}
+        onOpenChange={setSnoozeOpen}
+        loading={update.isPending}
+        onSnooze={(iso) =>
+          update.mutate(
+            { snoozedUntil: iso },
+            {
+              onSuccess: () => {
+                setSnoozeOpen(false);
+                toast.success(`Snoozed until ${fmtStamp(iso)}`);
+              },
+            },
+          )
+        }
+      />
       {canWrite && <SendEmailDialog ticket={t} open={emailOpen} onOpenChange={setEmailOpen} onSent={refresh} />}
       {resolveOpen !== null && (
         <ResolveDialog

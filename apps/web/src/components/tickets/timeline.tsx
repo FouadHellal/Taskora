@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Clock, Eye, EyeOff, FileText, GitBranch, Globe, Link2, Lock, Mail, MailOpen, Paperclip, Pencil, Plus, Sparkles, Trash2, UserCheck, Workflow } from 'lucide-react';
+import { ArrowRightLeft, Receipt, Clock, Eye, EyeOff, FileText, GitBranch, Globe, Link2, Lock, Mail, MailOpen, Paperclip, Pencil, Plus, Sparkles, Trash2, UserCheck, Workflow } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMinutes } from '@taskora/shared';
 import { api } from '@/lib/api';
@@ -91,6 +91,8 @@ function describeEvent(type: string, d: Record<string, unknown>): { icon: typeof
         return { icon: Pencil, text: <>changed {field}{d.fromLabel ? <> from <b>{String(d.fromLabel)}</b></> : null} to <b>{String(d.toLabel ?? 'none')}</b></> };
       }
       if (d.field === 'tags') return { icon: Pencil, text: <>updated tags</> };
+      if (d.field === 'problemTicketId') return { icon: GitBranch, text: d.to ? <>linked the ticket as an incident of a problem ticket</> : <>unlinked the ticket from its problem ticket</> };
+      if (d.field === 'snoozedUntil') return { icon: Clock, text: d.to ? <>snoozed the ticket until <b>{fmtDateTime(String(d.to))}</b></> : <>woke the ticket up</> };
       if (d.field === 'dueAt') return { icon: Pencil, text: <>changed the due date{d.to ? <> to <b>{fmtDateTime(String(d.to))}</b></> : <> (cleared)</>}</> };
       if (typeof d.to === 'string' || typeof d.to === 'number') return { icon: Pencil, text: <>changed {field} to <b>{String(d.to).slice(0, 80)}</b></> };
       return { icon: Pencil, text: <>updated the {field}</> };
@@ -120,6 +122,8 @@ function describeEvent(type: string, d: Record<string, unknown>): { icon: typeof
         ),
       };
     }
+    case 'charge_added':
+      return { icon: Receipt, text: <>added the charge <b>{String(d.quantity)} × {String(d.description)}</b></> };
     case 'time_added':
       return { icon: Clock, text: <>logged {formatMinutes(Number(d.minutes))}</> };
     case 'attachment_added':

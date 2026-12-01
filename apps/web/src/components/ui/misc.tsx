@@ -107,7 +107,7 @@ export function Field({ label, children, className }: { label: string; children:
   return (
     <div className={cn('min-w-0', className)}>
       <dt className="text-[11px] font-medium uppercase tracking-wide text-subtle">{translate(label)}</dt>
-      <dd className="mt-0.5 truncate text-[13px]">{children ?? <span className="text-subtle">—</span>}</dd>
+      <dd className="mt-0.5 break-words text-[13px]">{children ?? <span className="text-subtle">—</span>}</dd>
     </div>
   );
 }

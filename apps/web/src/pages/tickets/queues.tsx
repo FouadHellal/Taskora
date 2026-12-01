@@ -22,13 +22,14 @@ interface QueueStats {
   critical: number;
 }
 
-const count = (q: Record<string, string | number>) => api.get<Paginated<unknown>>('/tickets', { ...q, statusCategory: 'open', pageSize: 1 }).then((r) => r.total);
+const count = (q: Record<string, string | number>) => api.get<Paginated<unknown>>('/tickets', { ...q, statusCategory: 'open', snoozed: 'hide', pageSize: 1 }).then((r) => r.total);
 
 const VIEWS = [
   { key: '', label: 'All open' },
   { key: 'unassigned', label: 'Unassigned' },
   { key: 'breached', label: 'SLA breached' },
   { key: 'critical', label: 'Critical' },
+  { key: 'snoozed', label: 'Snoozed' },
 ];
 
 export default function QueuesPage() {
@@ -80,6 +81,7 @@ export default function QueuesPage() {
     statusCategory: 'open',
     assignedUserId: view === 'unassigned' ? 'none' : restFilters.assignedUserId,
     slaState: view === 'breached' ? 'breached' : undefined,
+    snoozed: view === 'snoozed' ? 'only' : 'hide',
     priorityIds: view === 'critical' ? criticalIds.join(',') : restFilters.priorityIds,
   };
   // The board shows every open ticket of the view at once (up to 500).
