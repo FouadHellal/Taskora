@@ -42,16 +42,19 @@ export async function resolveSlaId(
 export async function computeDueDates(
   db: Tx,
   t: { slaId: number | null; priorityId: number; createdAt: Date; slaPausedMinutes: number },
-): Promise<{ firstResponseDueAt: Date | null; resolutionDueAt: Date | null }> {
-  if (!t.slaId) return { firstResponseDueAt: null, resolutionDueAt: null };
+): Promise<{ firstResponseDueAt: Date | null; resolutionDueAt: Date | null; resolutionPlanDueAt: Date | null }> {
+  const none = { firstResponseDueAt: null, resolutionDueAt: null, resolutionPlanDueAt: null };
+  if (!t.slaId) return none;
   const [target] = await db
     .select()
     .from(s.slaTargets)
     .where(and(eq(s.slaTargets.slaId, t.slaId), eq(s.slaTargets.priorityId, t.priorityId)));
-  if (!target) return { firstResponseDueAt: null, resolutionDueAt: null };
+  if (!target) return none;
   const cal = await loadCalendar(db, t.slaId);
   return {
     firstResponseDueAt: target.firstResponseMinutes ? addBusinessMinutes(t.createdAt, target.firstResponseMinutes, cal) : null,
+    // Like the first response, the resolution plan target is not extended by pauses.
+    resolutionPlanDueAt: target.resolutionPlanMinutes ? addBusinessMinutes(t.createdAt, target.resolutionPlanMinutes, cal) : null,
     // Pauses (e.g. waiting for customer) extend the resolution target only.
     resolutionDueAt: target.resolutionMinutes ? addBusinessMinutes(t.createdAt, target.resolutionMinutes + t.slaPausedMinutes, cal) : null,
   };

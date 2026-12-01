@@ -4,7 +4,8 @@ import type { z } from 'zod';
 import type { Tx } from '../../db/client.js';
 import * as s from '../../db/schema/index.js';
 import { badRequest, notFound } from '../../lib/errors.js';
-import { nextSequence } from '../../lib/query.js';
+import { recordChanges, recordCreated, type ChangeSource } from '../../lib/change-log.js';
+import { nextTicketNumber } from '../../lib/ticket-number.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import { validateCustomFields } from '../../lib/custom-fields.js';
 import { notifyFromTemplate } from '../notifications/service.js';
@@ -29,6 +30,13 @@ export interface TicketCtx {
 
 const origin = (ctx: TicketCtx) => (ctx.origin ? { origin: ctx.origin } : {});
 
+/** Change-log source of a ticket change. */
+export function changeSource(ctx: TicketCtx): ChangeSource {
+  if (ctx.automation) return 'automation';
+  if (!ctx.origin) return 'user';
+  return (['portal', 'email', 'import', 'api'] as const).find((o) => o === ctx.origin) ?? 'integration';
+}
+
 const TRACKED: (keyof TicketRow)[] = [
   'title',
   'description',
@@ -52,6 +60,18 @@ const TRACKED: (keyof TicketRow)[] = [
   'resolution',
   'tags',
   'customFields',
+  'category',
+  'externalTicketId',
+  'documentationUrl',
+  'folderUrl',
+  'opportunityId',
+  'serviceId',
+  'workTypeId',
+  'problemTicketId',
+  'primaryResourceRoleId',
+  'resolutionPlanAt',
+  'snoozedUntil',
+  'notifyResourcesOnNote',
 ];
 
 async function statusById(db: Tx, id: number) {
@@ -152,14 +172,14 @@ export async function createTicket(ctx: TicketCtx, raw: TicketInput | ParsedTick
   const dues = await computeDueDates(db, { slaId, priorityId, createdAt: now, slaPausedMinutes: 0 });
   // Tickets an integration opens (atlas alerts) must not be refused over a required form field.
   const customFields = await validateCustomFields(db, 'ticket', input.customFields, {}, { enforceRequired: !ctx.origin });
-  const seq = await nextSequence(db, 'ticket');
+  const ticketNumber = await nextTicketNumber(db, settings, now);
 
   const terminal = status.category === 'resolved' || status.category === 'closed';
   const [ticket] = await db
     .insert(s.tickets)
     .values({
       ...input,
-      ticketNumber: formatNumber(settings.ticketPrefix, seq),
+      ticketNumber,
       statusId,
       priorityId,
       queueId,
@@ -168,8 +188,11 @@ export async function createTicket(ctx: TicketCtx, raw: TicketInput | ParsedTick
       slaId,
       customFields,
       dueAt: input.dueAt ? new Date(input.dueAt) : null,
+      resolutionPlanAt: input.resolutionPlanAt ? new Date(input.resolutionPlanAt) : null,
+      snoozedUntil: input.snoozedUntil ? new Date(input.snoozedUntil) : null,
       firstResponseDueAt: dues.firstResponseDueAt,
       resolutionDueAt: dues.resolutionDueAt,
+      resolutionPlanDueAt: dues.resolutionPlanDueAt,
       slaPausedAt: status.pausesSla ? now : null,
       resolvedAt: terminal ? now : null,
       closedAt: status.category === 'closed' ? now : null,
@@ -182,6 +205,7 @@ export async function createTicket(ctx: TicketCtx, raw: TicketInput | ParsedTick
     .returning();
 
   await event(db, ticket!.id, ctx.userId, 'created', { ...origin(ctx), automation: !!ctx.automation }, now);
+  await recordCreated(db, { entityType: 'ticket', entityId: ticket!.id, label: `${ticket!.ticketNumber} ${ticket!.title}`, userId: ctx.userId, source: changeSource(ctx), at: now });
   if (ticket!.assignedUserId) {
     await notifyFromTemplate(
       db,
@@ -236,7 +260,7 @@ export async function updateTicket(
   for (const key of TRACKED) {
     if (!(key in patch)) continue;
     let value = (patch as Record<string, unknown>)[key];
-    if (key === 'dueAt') value = value ? new Date(String(value)) : null;
+    if (key === 'dueAt' || key === 'resolutionPlanAt' || key === 'snoozedUntil') value = value ? new Date(String(value)) : null;
     if (key === 'customFields') value = await validateCustomFields(db, 'ticket', value as Record<string, unknown>, before.customFields);
     (data as Record<string, unknown>)[key] = value;
   }
@@ -297,6 +321,7 @@ export async function updateTicket(
     });
     data.firstResponseDueAt = dues.firstResponseDueAt;
     data.resolutionDueAt = dues.resolutionDueAt;
+    data.resolutionPlanDueAt = dues.resolutionPlanDueAt;
     if (changed.includes('priorityId') || changed.includes('slaId')) {
       data.firstResponseBreached = false;
       data.resolutionBreached = false;
@@ -312,7 +337,9 @@ export async function updateTicket(
   if (resAt && resDue && resAt > resDue) data.resolutionBreached = true;
 
   data.lastActivityAt = now;
+  data.lastActivityById = ctx.userId;
   const [ticket] = await db.update(s.tickets).set(data).where(eq(s.tickets.id, id)).returning();
+  await recordChanges(db, { entityType: 'ticket', entityId: id, before, after: ticket!, fields: changed, userId: ctx.userId, source: changeSource(ctx), at: now });
   if (changed.includes('contractId')) await reassignTicketTime(db, id, before.contractId ?? null, data.contractId ?? null);
 
   for (const key of changed) {

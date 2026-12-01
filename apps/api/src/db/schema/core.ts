@@ -271,6 +271,10 @@ export const ticketStatuses = pgTable('ticket_statuses', {
   category: text('category').notNull(),
   color: text('color').notNull().default('#64748b'),
   pausesSla: boolean('pauses_sla').notNull().default(false),
+  /** Waiting on the customer or a vendor (shown apart in queues). */
+  isWaiting: boolean('is_waiting').notNull().default(false),
+  /** Icon name shown next to the status (optional). */
+  icon: text('icon'),
   isDefault: boolean('is_default').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   isSystem: boolean('is_system').notNull().default(false),
@@ -283,6 +287,8 @@ export const ticketPriorities = pgTable('ticket_priorities', {
   /** 1 = most urgent. */
   level: integer('level').notNull(),
   color: text('color').notNull().default('#64748b'),
+  /** Icon name shown in the priority pill (optional). */
+  icon: text('icon'),
   isDefault: boolean('is_default').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
@@ -365,6 +371,8 @@ export const ciTypes = pgTable('ci_types', {
   description: text('description'),
   category: text('category').notNull().default('other'),
   icon: text('icon'),
+  /** Extra typed fields for CIs of this type (values live in the CI's custom fields). */
+  fieldSet: jsonb('field_set').$type<{ key: string; label: string; type: string; options?: string[] }[]>().notNull().default(sql`'[]'::jsonb`),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
 });
@@ -393,6 +401,49 @@ export const slaTargets = pgTable(
     /** Business minutes; null = no target. */
     firstResponseMinutes: integer('first_response_minutes'),
     resolutionMinutes: integer('resolution_minutes'),
+    /** Business minutes to agree a resolution plan with the customer; null = no target. */
+    resolutionPlanMinutes: integer('resolution_plan_minutes'),
   },
   (t) => [uniqueIndex('sla_targets_uq').on(t.slaId, t.priorityId)],
+);
+
+/** Roles a resource plays on a ticket (primary / secondary resources). */
+export const resourceRoles = pgTable('resource_roles', {
+  id: id(),
+  name: text('name').notNull().unique(),
+  hourlyRate: money('hourly_rate'),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+/** Links to other tools built from a record ({{ticketNumber}}, {{companyName}}…). */
+export const liveLinks = pgTable('live_links', {
+  id: id(),
+  name: text('name').notNull(),
+  /** 'ticket' | 'company' | 'contact' | 'ci' */
+  entityType: text('entity_type').notNull(),
+  urlTemplate: text('url_template').notNull(),
+  openInNewTab: boolean('open_in_new_tab').notNull().default(true),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+/** Field-level history of tickets, companies, contacts and CIs. */
+export const changeLogs = pgTable(
+  'change_logs',
+  {
+    id: id(),
+    /** 'ticket' | 'company' | 'contact' | 'ci' */
+    entityType: text('entity_type').notNull(),
+    entityId: integer('entity_id').notNull(),
+    field: text('field').notNull(),
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
+    changedById: integer('changed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 'user' | 'portal' | 'email' | 'automation' | 'integration' | 'import' | 'api' */
+    source: text('source').notNull().default('user'),
+  },
+  (t) => [index('change_logs_entity_idx').on(t.entityType, t.entityId, t.changedAt)],
 );

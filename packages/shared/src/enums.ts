@@ -48,6 +48,10 @@ export const CI_CATEGORY = labels({
   software: 'Software',
   license: 'License',
   cloud: 'Cloud service',
+  domain: 'Domain',
+  ssl_certificate: 'SSL certificate',
+  user_account: 'User account',
+  cloud_tenant: 'Cloud tenant',
   other: 'Other',
 });
 

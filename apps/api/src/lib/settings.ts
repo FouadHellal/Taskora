@@ -16,6 +16,8 @@ export const systemSettingsSchema = z.object({
   /** Default tax rate (%) proposed on new invoices. */
   defaultTaxRate: z.coerce.number().min(0).max(100).default(0),
   ticketPrefix: z.string().trim().max(10).default('TKA-'),
+  /** 'sequential' (prefix + counter, TKA-000142) or 'dated' (T20261127.0042). Existing numbers never change. */
+  ticketNumberFormat: z.enum(['sequential', 'dated']).catch('sequential').default('sequential'),
   ciPrefix: z.string().trim().max(10).default('CI-'),
   contractPrefix: z.string().trim().max(10).default('CTR-'),
   projectPrefix: z.string().trim().max(10).default('PRJ-'),

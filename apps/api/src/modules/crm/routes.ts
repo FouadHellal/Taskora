@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { activitySchema, companySchema, contactSchema, locationSchema, opportunitySchema } from '@taskora/shared';
 import * as s from '../../db/schema/index.js';
 import { audit, diff } from '../../lib/audit.js';
+import { recordChanges, recordCreated } from '../../lib/change-log.js';
 import { badRequest, notFound, inUse } from '../../lib/errors.js';
 import { idOf } from '../../lib/params.js';
 import { boolParam, countAll, intParam, orderFrom, paginated, parseList, searchAny, whereAll } from '../../lib/query.js';
@@ -191,6 +192,7 @@ export async function crmRoutes(app: FastifyInstance) {
         .values({ ...input, primaryContactId: null, customFields, createdById: currentUser(req).id })
         .returning();
       await audit(tx, req, { action: 'create', entityType: 'company', entityId: row!.id, summary: row!.name });
+      await recordCreated(tx, { entityType: 'company', entityId: row!.id, label: row!.name, userId: currentUser(req).id });
       return row!;
     });
     await emitEvent(app.db, 'company.created', { company: created });
@@ -211,6 +213,7 @@ export async function crmRoutes(app: FastifyInstance) {
       if (data.emailDomains) await assertDomainsFree(tx, data.emailDomains, id);
       const [row] = await tx.update(s.companies).set(data).where(eq(s.companies.id, id)).returning();
       await audit(tx, req, { action: 'update', entityType: 'company', entityId: id, summary: row!.name, changes: diff(before, data) });
+      await recordChanges(tx, { entityType: 'company', entityId: id, before, after: row!, fields: Object.keys(data), userId: currentUser(req).id });
       return row;
     });
   });
@@ -355,6 +358,7 @@ export async function crmRoutes(app: FastifyInstance) {
       const [r] = await tx.insert(s.contacts).values({ ...input, customFields }).returning();
       if (input.isPrimary) await setPrimaryContact(tx, r!.companyId, r!.id);
       await audit(tx, req, { action: 'create', entityType: 'contact', entityId: r!.id, summary: `${r!.firstName} ${r!.lastName}` });
+      await recordCreated(tx, { entityType: 'contact', entityId: r!.id, label: `${r!.firstName} ${r!.lastName}`, userId: currentUser(req).id });
       return publicContact(r!);
     });
     await emitEvent(app.db, 'contact.created', { contact: row });
@@ -372,7 +376,9 @@ export async function crmRoutes(app: FastifyInstance) {
       if ('customFields' in body) data.customFields = await validateCustomFields(tx, 'contact', input.customFields, before.customFields);
       const companyId = data.companyId ?? before.companyId;
       if (data.locationId) await assertLocation(tx, data.locationId, companyId);
-      const [row] = await tx.update(s.contacts).set(data).where(eq(s.contacts.id, id)).returning().then((r) => r.map(publicContact));
+      const [updated] = await tx.update(s.contacts).set(data).where(eq(s.contacts.id, id)).returning();
+      const row = publicContact(updated!);
+      await recordChanges(tx, { entityType: 'contact', entityId: id, before, after: updated!, fields: Object.keys(data), userId: currentUser(req).id });
       if (data.isPrimary) await setPrimaryContact(tx, companyId, id);
       await audit(tx, req, { action: 'update', entityType: 'contact', entityId: id, changes: diff(before, data) });
       return row;

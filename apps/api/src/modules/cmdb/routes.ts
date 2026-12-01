@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { ciRelationSchema, ciSchema, ciSoftwareSchema, formatNumber } from '@taskora/shared';
 import * as s from '../../db/schema/index.js';
 import { audit, diff } from '../../lib/audit.js';
+import { recordChanges, recordCreated } from '../../lib/change-log.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { idOf } from '../../lib/params.js';
 import { boolParam, countAll, idList, intParam, nextSequence, orderFrom, paginated, parseList, searchAny, whereAll } from '../../lib/query.js';
@@ -194,6 +195,7 @@ export async function cmdbRoutes(app: FastifyInstance) {
         })
         .returning();
       await audit(tx, req, { action: 'create', entityType: 'configuration_item', entityId: r!.id, summary: `${r!.ciNumber} ${r!.name}` });
+      await recordCreated(tx, { entityType: 'ci', entityId: r!.id, label: `${r!.ciNumber} ${r!.name}`, userId: currentUser(req).id });
       return r!;
     });
     return reply.status(201).send(row);
@@ -217,6 +219,7 @@ export async function cmdbRoutes(app: FastifyInstance) {
       await assertBelongs(tx, companyId, data.contactId, data.locationId);
       const [row] = await tx.update(s.configurationItems).set(data).where(eq(s.configurationItems.id, id)).returning();
       await audit(tx, req, { action: 'update', entityType: 'configuration_item', entityId: id, summary: row!.name, changes: diff(before, data) });
+      await recordChanges(tx, { entityType: 'ci', entityId: id, before, after: row!, fields: Object.keys(data), userId: currentUser(req).id });
       return row;
     });
   });

@@ -15,6 +15,7 @@ import type { Db, Tx } from '../db/client.js';
 import * as s from '../db/schema/index.js';
 import { PUBLIC_MAIL_DOMAINS } from '@taskora/shared';
 import { getSystemSettings } from '../lib/settings.js';
+import { ticketNumberInText } from '../lib/ticket-number.js';
 import { resolveImap } from '../lib/imap-settings.js';
 import { addTicketNote, createTicket, getTicketRow, updateTicket } from '../modules/tickets/service.js';
 import { runTicketRules } from '../modules/automation/engine.js';
@@ -148,10 +149,9 @@ export async function processInboundEmail(db: Db, config: Config, msg: InboundMe
     handle.insert(s.inboundEmails).values({ messageId: msg.messageId, fromAddress: msg.fromAddress, fromName: msg.fromName ?? null, subject, status, ticketId, detail: detail ?? null });
 
   // Reply to an existing ticket?
-  const prefix = settings.ticketPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const ref = subject.match(new RegExp(`\\[?(${prefix}\\d{4,})\\]?`, 'i'));
+  const ref = ticketNumberInText(subject, settings.ticketPrefix);
   if (ref) {
-    const [ticket] = await db.select().from(s.tickets).where(sql`upper(${s.tickets.ticketNumber}) = ${ref[1]!.toUpperCase()}`);
+    const [ticket] = await db.select().from(s.tickets).where(sql`upper(${s.tickets.ticketNumber}) = ${ref}`);
     if (ticket) {
       // Who answered: a technician (by their user e-mail), a contact of the ticket's company
       // (created from the company's domain when needed) or someone else.

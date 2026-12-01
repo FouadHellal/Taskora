@@ -217,6 +217,24 @@ export const companySchema = z.object({
   accountManagerId: optId,
   defaultSlaId: optId,
   notes: optText(10000),
+  classification: optText(60),
+  status: optText(60),
+  billingContactId: optId,
+  shortCode: optText(20),
+  companyNumber: optText(40),
+  taxId: optText(60),
+  taxRegion: optText(60),
+  serviceDeskLanguage: optText(10),
+  invoiceLanguage: optText(10),
+  territory: optText(60),
+  phone2: optText(60),
+  fax: optText(60),
+  m365TenantId: optText(80),
+  rmmSiteId: optText(80),
+  /** Link to the organization in IT Glue. Passwords stay in IT Glue, never in Taskora. */
+  itglueOrgUrl: optText(500),
+  alertCompanyDetail: optText(2000),
+  alertTicketDetail: optText(2000),
   customFields: customFieldsSchema,
 });
 export type CompanyInput = z.input<typeof companySchema>;
@@ -236,11 +254,29 @@ export const contactSchema = z.object({
   locationId: optId,
   firstName: reqText(80),
   lastName: reqText(80),
+  middleName: optText(80),
+  namePrefix: optText(20),
+  nameSuffix: optText(20),
+  externalId: optText(80),
   title: optText(120),
   department: optText(120),
   email: z.string().trim().email().nullish().or(z.literal('')).transform((v) => (v ? v.toLowerCase() : null)),
+  email2: z.string().trim().email().nullish().or(z.literal('')).transform((v) => (v ? v.toLowerCase() : null)),
+  email3: z.string().trim().email().nullish().or(z.literal('')).transform((v) => (v ? v.toLowerCase() : null)),
   phone: optText(60),
+  phoneExt: optText(20),
+  altPhone: optText(60),
   mobile: optText(60),
+  ...address,
+  linkedinUrl: optText(500),
+  xUrl: optText(500),
+  facebookUrl: optText(500),
+  isBillingContact: z.boolean().default(false),
+  optOutTickets: z.boolean().default(false),
+  optOutSales: z.boolean().default(false),
+  optOutSurveys: z.boolean().default(false),
+  alertContactDetail: optText(2000),
+  alertTicketDetail: optText(2000),
   isActive: z.boolean().default(true),
   isPrimary: z.boolean().default(false),
   notes: optText(10000),
@@ -292,6 +328,18 @@ export const ticketSchema = z.object({
   estimatedHours: optNumber,
   resolution: optText(50000),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  category: optText(60),
+  externalTicketId: optText(120),
+  documentationUrl: optText(500),
+  folderUrl: optText(500),
+  opportunityId: optId,
+  serviceId: optId,
+  workTypeId: optId,
+  problemTicketId: optId,
+  primaryResourceRoleId: optId,
+  resolutionPlanAt: optDateTime,
+  snoozedUntil: optDateTime,
+  notifyResourcesOnNote: z.boolean().default(false),
   customFields: customFieldsSchema,
 });
 export type TicketInput = z.input<typeof ticketSchema>;
@@ -416,6 +464,19 @@ export const ciSchema = z.object({
   installDate: optDate,
   lifecycleStatus: z.enum(CI_LIFECYCLE.values).default('active'),
   notes: optText(20000),
+  referenceNumber: optText(120),
+  referenceName: optText(200),
+  installedById: optId,
+  vendorCompanyId: optId,
+  area: optText(120),
+  contractId: optId,
+  serviceId: optId,
+  slaId: optId,
+  reviewedForContract: z.boolean().default(false),
+  /** Rich text (Markdown). Never put passwords, PINs or card data here: link to IT Glue instead. */
+  description: optText(50000),
+  itglueUrl: optText(500),
+  rmmDeviceId: optText(120),
   customFields: customFieldsSchema,
 });
 export type CiInput = z.input<typeof ciSchema>;
@@ -599,6 +660,8 @@ export const ticketStatusSchema = z.object({
   category: z.enum(STATUS_CATEGORY.values),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#64748b'),
   pausesSla: z.boolean().default(false),
+  isWaiting: z.boolean().default(false),
+  icon: optText(40),
   isDefault: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.coerce.number().int().default(0),
@@ -608,6 +671,7 @@ export const prioritySchema = z.object({
   name: reqText(60),
   level: z.coerce.number().int().min(1).max(10),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#64748b'),
+  icon: optText(40),
   isDefault: z.boolean().default(false),
   isActive: z.boolean().default(true),
   sortOrder: z.coerce.number().int().default(0),
@@ -640,9 +704,47 @@ export const billingCodeSchema = namedSettingSchema.extend({
   kind: z.enum(['labor', 'expense', 'material', 'service']).default('labor'),
 });
 
+export const CI_FIELD_TYPES = ['text', 'number', 'date', 'url', 'select', 'boolean'] as const;
+export const ciFieldSetSchema = z
+  .array(
+    z.object({
+      key: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/, 'Use letters, digits and _'),
+      label: reqText(80),
+      type: z.enum(CI_FIELD_TYPES).default('text'),
+      options: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+    }),
+  )
+  .max(40)
+  .default([])
+  // Fields that would hold secrets belong in IT Glue, not in Taskora.
+  .refine((list) => !list.some((f) => /pass(word)?|pin\b|secret|card ?number|cvv/i.test(`${f.key} ${f.label}`)), 'Store passwords, PINs and card data in IT Glue and link to it instead');
+
 export const ciTypeSchema = namedSettingSchema.extend({
   category: z.enum(CI_CATEGORY.values).default('other'),
   icon: optText(40),
+  fieldSet: ciFieldSetSchema,
+});
+
+export const resourceRoleSchema = z.object({
+  name: reqText(80),
+  hourlyRate: optNumber,
+  isActive: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().default(0),
+});
+
+export const LIVE_LINK_ENTITIES = ['ticket', 'company', 'contact', 'ci'] as const;
+export const liveLinkSchema = z.object({
+  name: reqText(80),
+  entityType: z.enum(LIVE_LINK_ENTITIES),
+  urlTemplate: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .refine((v) => /^https?:\/\//i.test(v), 'Start the link with https:// or http://'),
+  openInNewTab: z.boolean().default(true),
+  isActive: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().default(0),
 });
 
 const timeRange = z.tuple([z.string().regex(/^\d{2}:\d{2}$/), z.string().regex(/^\d{2}:\d{2}$/)]);
@@ -682,6 +784,7 @@ export const slaPolicySchema = z.object({
         priorityId: reqId,
         firstResponseMinutes: z.coerce.number().int().min(1).nullable(),
         resolutionMinutes: z.coerce.number().int().min(1).nullable(),
+        resolutionPlanMinutes: z.coerce.number().int().min(1).nullable().default(null),
       }),
     )
     .default([]),

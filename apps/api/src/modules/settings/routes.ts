@@ -9,11 +9,13 @@ import {
   holidaySchema,
   issueTypeSchema,
   kbCategorySchema,
+  liveLinkSchema,
   namedSettingSchema,
   notificationTemplateSchema,
   prioritySchema,
   productSchema,
   queueSchema,
+  resourceRoleSchema,
   serviceSchema,
   slaPolicySchema,
   subIssueTypeSchema,
@@ -68,6 +70,15 @@ export async function settingsRoutes(app: FastifyInstance) {
   registerCrud(app, { path: '/settings/work-types', table: s.workTypes, entityType: 'work_type', schema: workTypeSchema as never, writePerm: W });
   registerCrud(app, { path: '/settings/billing-codes', table: s.billingCodes, entityType: 'billing_code', schema: billingCodeSchema as never, writePerm: W });
   registerCrud(app, { path: '/settings/ci-types', table: s.ciTypes, entityType: 'ci_type', schema: ciTypeSchema as never, writePerm: W });
+  registerCrud(app, { path: '/settings/resource-roles', table: s.resourceRoles, entityType: 'resource_role', schema: resourceRoleSchema as never, writePerm: W });
+  registerCrud(app, {
+    path: '/settings/live-links',
+    table: s.liveLinks,
+    entityType: 'live_link',
+    schema: liveLinkSchema as never,
+    writePerm: W,
+    filters: { entityType: s.liveLinks.entityType },
+  });
   registerCrud(app, {
     path: '/settings/custom-fields',
     table: s.customFieldDefinitions,
@@ -221,7 +232,7 @@ export async function settingsRoutes(app: FastifyInstance) {
 
   app.get('/lookups', async () => {
     const db = app.db;
-    const [statuses, priorities, ticketTypes, sources, queues, issueTypes, subIssueTypes, workTypes, billingCodes, ciTypes, slaPolicies, users, customFields] =
+    const [statuses, priorities, ticketTypes, sources, queues, issueTypes, subIssueTypes, workTypes, billingCodes, ciTypes, slaPolicies, users, customFields, resourceRoles, liveLinks] =
       await Promise.all([
         db.select().from(s.ticketStatuses).orderBy(asc(s.ticketStatuses.sortOrder)),
         db.select().from(s.ticketPriorities).orderBy(asc(s.ticketPriorities.sortOrder)),
@@ -246,8 +257,10 @@ export async function settingsRoutes(app: FastifyInstance) {
           .from(s.users)
           .orderBy(asc(s.users.firstName)),
         db.select().from(s.customFieldDefinitions).orderBy(asc(s.customFieldDefinitions.sortOrder)),
+        db.select().from(s.resourceRoles).orderBy(asc(s.resourceRoles.sortOrder), asc(s.resourceRoles.name)),
+        db.select().from(s.liveLinks).orderBy(asc(s.liveLinks.sortOrder), asc(s.liveLinks.name)),
       ]);
-    return { statuses, priorities, ticketTypes, sources, queues, issueTypes, subIssueTypes, workTypes, billingCodes, ciTypes, slaPolicies, users, customFields };
+    return { statuses, priorities, ticketTypes, sources, queues, issueTypes, subIssueTypes, workTypes, billingCodes, ciTypes, slaPolicies, users, customFields, resourceRoles, liveLinks };
   });
 }
 

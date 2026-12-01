@@ -13,8 +13,10 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import {
+  attachments,
   ciTypes,
   createdAt,
+  resourceRoles,
   customFields,
   hours,
   id,
@@ -32,7 +34,7 @@ import {
   workTypes,
   billingCodes,
 } from './core.js';
-import { companies, contacts, locations } from './crm.js';
+import { companies, contacts, locations, opportunities } from './crm.js';
 
 /* -------------------------------------------------------------------- CMDB */
 
@@ -87,6 +89,21 @@ export const configurationItems = pgTable(
     /** 'manual' or an integration key such as 'action1'. */
     source: text('source').notNull().default('manual'),
     notes: text('notes'),
+    /* Autotask-style details (all optional). */
+    referenceNumber: text('reference_number'),
+    referenceName: text('reference_name'),
+    installedById: integer('installed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    vendorCompanyId: integer('vendor_company_id').references(() => companies.id, { onDelete: 'set null' }),
+    area: text('area'),
+    contractId: integer('contract_id').references((): AnyPgColumn => contracts.id, { onDelete: 'set null' }),
+    serviceId: integer('service_id').references((): AnyPgColumn => services.id, { onDelete: 'set null' }),
+    slaId: integer('sla_id').references(() => slaPolicies.id, { onDelete: 'set null' }),
+    reviewedForContract: boolean('reviewed_for_contract').notNull().default(false),
+    /** Rich text (Markdown). */
+    description: text('description'),
+    /** Link to the configuration in IT Glue. Never store passwords, PINs or card data on a CI. */
+    itglueUrl: text('itglue_url'),
+    rmmDeviceId: text('rmm_device_id'),
     customFields: customFields(),
     createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
@@ -364,6 +381,26 @@ export const tickets = pgTable(
     closedAt: timestamp('closed_at', { withTimezone: true }),
     statusChangedAt: timestamp('status_changed_at', { withTimezone: true }).notNull().defaultNow(),
     lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+    /* Autotask-style details (all optional). */
+    category: text('category'),
+    resolutionPlanDueAt: timestamp('resolution_plan_due_at', { withTimezone: true }),
+    resolutionPlanAt: timestamp('resolution_plan_at', { withTimezone: true }),
+    snoozedUntil: timestamp('snoozed_until', { withTimezone: true }),
+    queueBeforeSnoozeId: integer('queue_before_snooze_id').references(() => queues.id, { onDelete: 'set null' }),
+    externalTicketId: text('external_ticket_id'),
+    documentationUrl: text('documentation_url'),
+    folderUrl: text('folder_url'),
+    csatRequestedAt: timestamp('csat_requested_at', { withTimezone: true }),
+    csatSubmittedAt: timestamp('csat_submitted_at', { withTimezone: true }),
+    csatScore: integer('csat_score'),
+    opportunityId: integer('opportunity_id').references(() => opportunities.id, { onDelete: 'set null' }),
+    serviceId: integer('service_id').references(() => services.id, { onDelete: 'set null' }),
+    workTypeId: integer('work_type_id').references(() => workTypes.id, { onDelete: 'set null' }),
+    problemTicketId: integer('problem_ticket_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
+    mergedIntoId: integer('merged_into_id').references((): AnyPgColumn => tickets.id, { onDelete: 'set null' }),
+    lastActivityById: integer('last_activity_by_id').references(() => users.id, { onDelete: 'set null' }),
+    primaryResourceRoleId: integer('primary_resource_role_id').references(() => resourceRoles.id, { onDelete: 'set null' }),
+    notifyResourcesOnNote: boolean('notify_resources_on_note').notNull().default(false),
     createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -393,6 +430,15 @@ export const ticketNotes = pgTable(
     visibility: text('visibility').notNull().default('internal'),
     /** 'note' | 'resolution' | 'automation' | 'portal' | 'email' | 'email_out' | 'insight' */
     kind: text('kind').notNull().default('note'),
+    /** Threaded reply to another note of the ticket. */
+    replyToId: integer('reply_to_id').references((): AnyPgColumn => ticketNotes.id, { onDelete: 'set null' }),
+    /** Who was told about the note (e-mail addresses / user names). */
+    notifiedRecipients: text('notified_recipients').array().notNull().default(sql`'{}'::text[]`),
+    emailFrom: text('email_from'),
+    emailTo: text('email_to').array().notNull().default(sql`'{}'::text[]`),
+    emailCc: text('email_cc').array().notNull().default(sql`'{}'::text[]`),
+    emailSubject: text('email_subject'),
+    emlAttachmentId: integer('eml_attachment_id').references(() => attachments.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -413,6 +459,116 @@ export const ticketEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('ticket_events_ticket_idx').on(t.ticketId, t.createdAt)],
+);
+
+/** Additional contacts of a ticket (the primary contact stays in tickets.contact_id). */
+export const ticketContacts = pgTable(
+  'ticket_contacts',
+  {
+    ticketId: integer('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    contactId: integer('contact_id')
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    addedById: integer('added_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.contactId] }), index('ticket_contacts_contact_idx').on(t.contactId)],
+);
+
+/** Additional configuration items of a ticket (the primary one stays in tickets.configuration_item_id). */
+export const ticketCis = pgTable(
+  'ticket_cis',
+  {
+    ticketId: integer('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    ciId: integer('ci_id')
+      .notNull()
+      .references(() => configurationItems.id, { onDelete: 'cascade' }),
+    addedById: integer('added_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.ciId] }), index('ticket_cis_ci_idx').on(t.ciId)],
+);
+
+/** Secondary resources of a ticket, each with a role (the primary stays in tickets.assigned_user_id). */
+export const ticketResources = pgTable(
+  'ticket_resources',
+  {
+    ticketId: integer('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roleId: integer('role_id').references(() => resourceRoles.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.ticketId, t.userId] }), index('ticket_resources_user_idx').on(t.userId)],
+);
+
+/** Billable items (parts, licences, travel…) charged on a ticket. */
+export const ticketCharges = pgTable(
+  'ticket_charges',
+  {
+    id: id(),
+    ticketId: integer('ticket_id')
+      .notNull()
+      .references(() => tickets.id, { onDelete: 'cascade' }),
+    description: text('description').notNull(),
+    quantity: hours('quantity').notNull().default(1),
+    unitPrice: money('unit_price').notNull().default(0),
+    unitCost: money('unit_cost'),
+    billable: boolean('billable').notNull().default(true),
+    productId: integer('product_id').references(() => products.id, { onDelete: 'set null' }),
+    serviceId: integer('service_id').references(() => services.id, { onDelete: 'set null' }),
+    chargedOn: date('charged_on', { mode: 'string' }).notNull(),
+    invoiceId: integer('invoice_id').references((): AnyPgColumn => invoices.id, { onDelete: 'set null' }),
+    createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('ticket_charges_ticket_idx').on(t.ticketId)],
+);
+
+/** Notes on a company, contact or configuration item (tickets keep their own notes). */
+export const entityNotes = pgTable(
+  'entity_notes',
+  {
+    id: id(),
+    /** 'company' | 'contact' | 'ci' */
+    entityType: text('entity_type').notNull(),
+    entityId: integer('entity_id').notNull(),
+    body: text('body').notNull(),
+    /** 'internal' | 'all_staff' | 'client' */
+    visibility: text('visibility').notNull().default('internal'),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    replyToId: integer('reply_to_id').references((): AnyPgColumn => entityNotes.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('entity_notes_entity_idx').on(t.entityType, t.entityId, t.createdAt)],
+);
+
+/** Follow-ups on a company or contact. */
+export const toDos = pgTable(
+  'to_dos',
+  {
+    id: id(),
+    /** 'company' | 'contact' */
+    entityType: text('entity_type').notNull(),
+    entityId: integer('entity_id').notNull(),
+    title: text('title').notNull(),
+    dueAt: timestamp('due_at', { withTimezone: true }),
+    assignedUserId: integer('assigned_user_id').references(() => users.id, { onDelete: 'set null' }),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('to_dos_entity_idx').on(t.entityType, t.entityId), index('to_dos_assignee_idx').on(t.assignedUserId)],
 );
 
 export const ticketWatchers = pgTable(

@@ -4,7 +4,7 @@ import type { Tx } from '../../db/client.js';
 import * as s from '../../db/schema/index.js';
 import { zonedToUtc } from '../../lib/business-time.js';
 import { AppError, badRequest } from '../../lib/errors.js';
-import { nextSequence } from '../../lib/query.js';
+import { bumpTicketCounter, nextTicketNumber } from '../../lib/ticket-number.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import { computeDueDates, resolveSlaId } from '../tickets/sla.js';
 import { updateTicket } from '../tickets/service.js';
@@ -188,7 +188,6 @@ export async function importTicketRows(
   for (const t of await tx.select({ id: s.tickets.id, number: s.tickets.ticketNumber, companyId: s.tickets.companyId }).from(s.tickets)) {
     tickets.set(lc(t.number), { id: t.id, companyId: t.companyId });
   }
-  const prefixRe = new RegExp(`^${settings.ticketPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}0*(\\d+)$`, 'i');
 
   /** Finds a picklist value or (optionally) creates it. */
   const pick = async (
@@ -418,9 +417,8 @@ export async function importTicketRows(
       }
       if (ticketNumber) {
         // Keep the original number; if it uses Taskora's own prefix, move the counter past it.
-        const m = ticketNumber.match(prefixRe);
-        if (m) await tx.execute(sql`insert into sequences (name, value) values ('ticket', ${Number(m[1])}) on conflict (name) do update set value = greatest(sequences.value, excluded.value)`);
-      } else ticketNumber = formatNumber(settings.ticketPrefix, await nextSequence(tx, 'ticket'));
+        await bumpTicketCounter(tx, ticketNumber, settings.ticketPrefix);
+      } else ticketNumber = await nextTicketNumber(tx, settings, now);
 
       const [contract] = await tx
         .select({ id: s.contracts.id })
