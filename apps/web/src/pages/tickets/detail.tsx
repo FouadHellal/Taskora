@@ -529,7 +529,7 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             <Card>
               <Tabs value={activeTab} onValueChange={setTab}>
                 <div className="px-2">
-                  <TabsList className="flex-wrap overflow-visible border-b-0">
+                  <TabsList className="border-b-0">
                     <TabsTrigger value="notes" count={noteCount}>
                       Notes
                     </TabsTrigger>

@@ -15,10 +15,10 @@ import type { Tx } from '../../db/client.js';
 
 const openTicketCond = sql`${s.tickets.statusId} in (select id from ticket_statuses where category not in ('resolved','closed'))`;
 
-async function assertContactInCompany(db: Tx, contactId: number | null | undefined, companyId: number) {
+async function assertContactInCompany(db: Tx, contactId: number | null | undefined, companyId: number, field = 'primaryContactId') {
   if (!contactId) return;
   const [c] = await db.select({ companyId: s.contacts.companyId }).from(s.contacts).where(eq(s.contacts.id, contactId));
-  if (!c || c.companyId !== companyId) throw badRequest('The contact does not belong to this company', { fields: { primaryContactId: 'Contact belongs to another company' } });
+  if (!c || c.companyId !== companyId) throw badRequest('The contact does not belong to this company', { fields: { [field]: 'Contact belongs to another company' } });
 }
 
 /** An e-mail domain identifies one company only. */
@@ -89,6 +89,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const id = idOf(req);
     const parent = alias(s.companies, 'parent');
     const primary = alias(s.contacts, 'primary_contact');
+    const billing = alias(s.contacts, 'billing_contact');
     const [row] = await app.db
       .select({
         company: s.companies,
@@ -98,11 +99,13 @@ export async function crmRoutes(app: FastifyInstance) {
         primaryContactEmail: primary.email,
         primaryContactPhone: primary.phone,
         defaultSlaName: s.slaPolicies.name,
+        billingContactName: sql<string | null>`${billing.firstName} || ' ' || ${billing.lastName}`,
       })
       .from(s.companies)
       .leftJoin(manager, eq(manager.id, s.companies.accountManagerId))
       .leftJoin(parent, eq(parent.id, s.companies.parentCompanyId))
       .leftJoin(primary, eq(primary.id, s.companies.primaryContactId))
+      .leftJoin(billing, eq(billing.id, s.companies.billingContactId))
       .leftJoin(s.slaPolicies, eq(s.slaPolicies.id, s.companies.defaultSlaId))
       .where(eq(s.companies.id, id));
     if (!row) throw notFound('Company');
@@ -114,6 +117,7 @@ export async function crmRoutes(app: FastifyInstance) {
       primaryContactEmail: row.primaryContactEmail,
       primaryContactPhone: row.primaryContactPhone,
       defaultSlaName: row.defaultSlaName,
+      billingContactName: row.billingContactName,
     };
   });
 
@@ -189,7 +193,7 @@ export async function crmRoutes(app: FastifyInstance) {
       await assertDomainsFree(tx, input.emailDomains, null);
       const [row] = await tx
         .insert(s.companies)
-        .values({ ...input, primaryContactId: null, customFields, createdById: currentUser(req).id })
+        .values({ ...input, primaryContactId: null, billingContactId: null, customFields, createdById: currentUser(req).id })
         .returning();
       await audit(tx, req, { action: 'create', entityType: 'company', entityId: row!.id, summary: row!.name });
       await recordCreated(tx, { entityType: 'company', entityId: row!.id, label: row!.name, userId: currentUser(req).id });
@@ -210,6 +214,7 @@ export async function crmRoutes(app: FastifyInstance) {
       if ('customFields' in body) data.customFields = await validateCustomFields(tx, 'company', input.customFields, before.customFields);
       if (data.parentCompanyId === id) throw badRequest('A company cannot be its own parent');
       if ('primaryContactId' in data) await assertContactInCompany(tx, data.primaryContactId, id);
+      if ('billingContactId' in data) await assertContactInCompany(tx, data.billingContactId, id, 'billingContactId');
       if (data.emailDomains) await assertDomainsFree(tx, data.emailDomains, id);
       const [row] = await tx.update(s.companies).set(data).where(eq(s.companies.id, id)).returning();
       await audit(tx, req, { action: 'update', entityType: 'company', entityId: id, summary: row!.name, changes: diff(before, data) });

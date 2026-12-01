@@ -2,7 +2,7 @@ import { ClientReportList } from '@/pages/client-reports/index';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Globe, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, Ticket, Trash2 } from 'lucide-react';
+import { ExternalLink, Globe, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, Printer, Ticket, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ACTIVITY_TYPE, COMPANY_TYPE, CONTRACT_TYPE } from '@taskora/shared';
 import { api, type Paginated } from '@/lib/api';
@@ -22,6 +22,10 @@ import { Attachments } from '@/pages/tickets/detail';
 import { handleFormError } from '@/components/form';
 import { CompanyLogo, LogoEditor } from '@/components/logo';
 import { TicketLink } from '@/lib/open-ticket';
+import { AlertBanner, CopyButton, RecordTitleBar, RecordToolbar, ToolbarDivider } from '@/components/record';
+import { ChangesPanel } from '@/components/record/changes-panel';
+import { LiveLinksMenu } from '@/components/record/live-links-menu';
+import { Tooltip } from '@/components/ui/overlays';
 
 interface Company extends CompanyRecord {
   accountManagerName: string | null;
@@ -30,6 +34,7 @@ interface Company extends CompanyRecord {
   primaryContactEmail: string | null;
   primaryContactPhone: string | null;
   defaultSlaName: string | null;
+  billingContactName?: string | null;
   logoUpdatedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -72,46 +77,61 @@ export default function CompanyDetailPage() {
 
   return (
     <div>
-      <PageHeader
+      <RecordTitleBar
+        kind="Company"
+        number={c.shortCode || c.accountNumber}
         title={c.name}
-        icon={c.logoUpdatedAt ? <CompanyLogo companyId={c.id} name={c.name} logoUpdatedAt={c.logoUpdatedAt} className="size-9 ring-0" /> : <Building2 />}
-        breadcrumbs={[{ label: 'Companies', to: '/companies' }, { label: c.name }]}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-2">
-            <Badge>{COMPANY_TYPE.labels[c.type as keyof typeof COMPANY_TYPE.labels] ?? c.type}</Badge>
-            {!c.isActive && <Badge tone="warning">Inactive</Badge>}
-            {c.accountNumber && <span>#{c.accountNumber}</span>}
-            {c.industry && <span>· {c.industry}</span>}
-            {c.parentCompanyId && (
-              <span>
-                · Parent:{' '}
-                <Link to={`/companies/${c.parentCompanyId}`} className="text-primary hover:underline">
-                  {c.parentCompanyName}
-                </Link>
-              </span>
-            )}
-          </span>
-        }
-        actions={
+        context={[c.classification, COMPANY_TYPE.labels[c.type as keyof typeof COMPANY_TYPE.labels] ?? c.type, !c.isActive ? 'Inactive' : null].filter(Boolean).join(' · ')}
+        actions={<CopyButton value={c.name} label="company name" className="text-brand-fg/80 hover:bg-white/15 hover:text-brand-fg" />}
+      />
+      <RecordToolbar>
+        {can('tickets.write') && (
+          <Button size="sm" variant="primary" onClick={() => navigate(`/tickets/new?companyId=${id}`)}>
+            <Ticket /> New ticket
+          </Button>
+        )}
+        {can('companies.write') && (
+          <Button size="sm" onClick={() => setEditing(true)}>
+            <Pencil /> Edit
+          </Button>
+        )}
+        {c.itglueOrgUrl && (
+          <Button size="sm" variant="ghost" onClick={() => window.open(c.itglueOrgUrl!, '_blank', 'noopener,noreferrer')}>
+            <ExternalLink /> IT Glue
+          </Button>
+        )}
+        {c.parentCompanyId && (
           <>
-            {can('tickets.write') && (
-              <Button variant="primary" onClick={() => navigate(`/tickets/new?companyId=${id}`)}>
-                <Ticket /> New ticket
-              </Button>
-            )}
-            {can('companies.write') && (
-              <Button onClick={() => setEditing(true)}>
-                <Pencil /> Edit
-              </Button>
-            )}
-            {can('companies.delete') && (
-              <Button variant="ghost" onClick={() => setDeleting(true)} aria-label="Delete company">
+            <ToolbarDivider />
+            <span className="text-[12px] text-muted">
+              Parent:{' '}
+              <Link to={`/companies/${c.parentCompanyId}`} className="text-primary hover:underline">
+                {c.parentCompanyName}
+              </Link>
+            </span>
+          </>
+        )}
+        <span className="ml-auto flex items-center gap-1">
+          <LiveLinksMenu
+            entity="company"
+            vars={{ companyId: c.id, companyName: c.name, shortCode: c.shortCode, m365TenantId: c.m365TenantId, rmmSiteId: c.rmmSiteId }}
+          />
+          <Tooltip content="Print view">
+            <Button size="icon-sm" variant="ghost" aria-label="Print view" onClick={() => window.print()}>
+              <Printer />
+            </Button>
+          </Tooltip>
+          {can('companies.delete') && (
+            <Tooltip content="Delete company">
+              <Button size="icon-sm" variant="ghost" onClick={() => setDeleting(true)} aria-label="Delete company">
                 <Trash2 />
               </Button>
-            )}
-          </>
-        }
-      />
+            </Tooltip>
+          )}
+        </span>
+      </RecordToolbar>
+      {c.alertCompanyDetail && <AlertBanner title="Company alert">{c.alertCompanyDetail}</AlertBanner>}
+      {c.alertTicketDetail && <AlertBanner title="Ticket alert">{c.alertTicketDetail}</AlertBanner>}
       <div className="space-y-4 p-5">
         {s && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
@@ -151,7 +171,15 @@ export default function CompanyDetailPage() {
             <TabsTrigger value="reports">Reports</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="notes">Notes & files</TabsTrigger>
+            <TabsTrigger value="changes">Changes</TabsTrigger>
           </TabsList>
+          <TabsContent value="changes" className="mt-4">
+            <Card>
+              <CardBody>
+                <ChangesPanel path={`/companies/${id}/changes`} queryKey={['company-changes', id]} />
+              </CardBody>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="overview" className="mt-4">
             <div className="grid gap-4 xl:grid-cols-3">
@@ -196,6 +224,37 @@ export default function CompanyDetailPage() {
                     <Field label="Updated">{fmtRelative(c.updatedAt)}</Field>
                     <CustomFieldsView entity="company" value={c.customFields} />
                   </dl>
+                </CardBody>
+              </Card>
+              <Card>
+                <CardHeader title="Account & systems" />
+                <CardBody>
+                  <dl className="grid grid-cols-2 gap-3 text-[13px]">
+                    <Field label="Classification">{c.classification}</Field>
+                    <Field label="Status">{c.status}</Field>
+                    <Field label="Short code">{c.shortCode}</Field>
+                    <Field label="Company number">{c.companyNumber}</Field>
+                    <Field label="Territory">{c.territory}</Field>
+                    <Field label="Main billing contact">
+                      {c.billingContactId ? (
+                        <Link to={`/contacts/${c.billingContactId}`} className="hover:text-primary">
+                          {c.billingContactName ?? 'Contact'}
+                        </Link>
+                      ) : null}
+                    </Field>
+                    <Field label="Alternate phone">{c.phone2}</Field>
+                    <Field label="Fax">{c.fax}</Field>
+                    <Field label="Tax ID">{c.taxId}</Field>
+                    <Field label="Tax region">{c.taxRegion}</Field>
+                    <Field label="Service desk language">{c.serviceDeskLanguage}</Field>
+                    <Field label="Invoice language">{c.invoiceLanguage}</Field>
+                  </dl>
+                  <div className="mt-3 space-y-2 border-t border-border pt-3 text-[13px]">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">External systems</div>
+                    <SystemRow label="Microsoft 365 tenant" value={c.m365TenantId} />
+                    <SystemRow label="RMM site" value={c.rmmSiteId} />
+                    <SystemRow label="IT Glue" value={c.itglueOrgUrl} link />
+                  </div>
                 </CardBody>
               </Card>
               <Card>
@@ -551,6 +610,28 @@ function ActivityFeed({ companyId, canWrite }: { companyId: number; canWrite: bo
             </Button>
           </CardBody>
         </Card>
+      )}
+    </div>
+  );
+}
+
+function SystemRow({ label, value, link }: { label: string; value: string | null | undefined; link?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-36 shrink-0 text-xs text-muted">{label}</span>
+      {value ? (
+        <span className="flex min-w-0 items-center gap-1">
+          {link && /^https?:\/\//i.test(value) ? (
+            <a href={value} target="_blank" rel="noopener noreferrer" className="truncate text-primary hover:underline">
+              Open
+            </a>
+          ) : (
+            <span className="truncate font-mono text-[12px]">{value}</span>
+          )}
+          <CopyButton value={value} label={label} />
+        </span>
+      ) : (
+        <span className="text-subtle">—</span>
       )}
     </div>
   );

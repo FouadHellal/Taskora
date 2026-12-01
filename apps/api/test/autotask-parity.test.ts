@@ -172,3 +172,14 @@ describe('change log', () => {
     expect(l.liveLinks.map((r: any) => r.name)).toContain('Open in IT Glue');
   });
 });
+
+describe('company billing contact', () => {
+  it('must belong to the company and is returned by name', async () => {
+    const own = await makeContact(admin, companyId, 'Billing', 'Person');
+    const other = await makeCompany(admin, 'Someone Else');
+    const stranger = await makeContact(admin, other.id, 'Not', 'Ours');
+    expect((await admin.patch(`/api/v1/companies/${companyId}`, { billingContactId: stranger.id })).status).toBe(400);
+    expect((await admin.patch(`/api/v1/companies/${companyId}`, { billingContactId: own.id })).status).toBe(200);
+    expect((await admin.get(`/api/v1/companies/${companyId}`)).body.billingContactName).toBe('Billing Person');
+  });
+});

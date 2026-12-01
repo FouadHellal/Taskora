@@ -168,7 +168,7 @@ export const Tabs = TabsPrimitive.Root;
 export const TabsContent = TabsPrimitive.Content;
 
 export function TabsList({ children, className }: { children: ReactNode; className?: string }) {
-  return <TabsPrimitive.List className={cn('flex items-center gap-0.5 overflow-x-auto border-b border-border scrollbar-thin', className)}>{children}</TabsPrimitive.List>;
+  return <TabsPrimitive.List className={cn('flex flex-wrap items-center gap-0.5 border-b border-border', className)}>{children}</TabsPrimitive.List>;
 }
 
 export function TabsTrigger({ value, children, count }: { value: string; children: ReactNode; count?: number | null }) {

@@ -37,6 +37,24 @@ export interface CompanyRecord {
   defaultSlaId: number | null;
   notes: string | null;
   customFields: Record<string, unknown>;
+  billingContactId?: number | null;
+  billingContactName?: string | null;
+  classification?: string | null;
+  status?: string | null;
+  shortCode?: string | null;
+  companyNumber?: string | null;
+  taxId?: string | null;
+  taxRegion?: string | null;
+  serviceDeskLanguage?: string | null;
+  invoiceLanguage?: string | null;
+  territory?: string | null;
+  phone2?: string | null;
+  fax?: string | null;
+  m365TenantId?: string | null;
+  rmmSiteId?: string | null;
+  itglueOrgUrl?: string | null;
+  alertCompanyDetail?: string | null;
+  alertTicketDetail?: string | null;
 }
 
 type FormValues = Omit<CompanyRecord, 'id' | 'emailDomains'> & { emailDomainsText: string };
@@ -63,6 +81,23 @@ const empty: FormValues = {
   defaultSlaId: null,
   notes: '',
   customFields: {},
+  billingContactId: null,
+  classification: '',
+  status: '',
+  shortCode: '',
+  companyNumber: '',
+  taxId: '',
+  taxRegion: '',
+  serviceDeskLanguage: '',
+  invoiceLanguage: '',
+  territory: '',
+  phone2: '',
+  fax: '',
+  m365TenantId: '',
+  rmmSiteId: '',
+  itglueOrgUrl: '',
+  alertCompanyDetail: '',
+  alertTicketDetail: '',
 };
 
 export function CompanyFormDialog({
@@ -168,10 +203,51 @@ export function CompanyFormDialog({
           </FormGrid>
           <Checkbox label="Active" {...register('isActive')} />
         </FormSection>
+        <FormSection title="Classification">
+          <FormGrid cols={3}>
+            <FormField label="Classification" hint="e.g. Gold, Managed services">
+              <Input {...register('classification')} list="company-classifications" />
+            </FormField>
+            <FormField label="Status" hint="e.g. Active client, Onboarding">
+              <Input {...register('status')} />
+            </FormField>
+            <FormField label="Territory">
+              <Input {...register('territory')} />
+            </FormField>
+            <FormField label="Short code" hint="Used in reports and LiveLinks">
+              <Input {...register('shortCode')} maxLength={20} />
+            </FormField>
+            <FormField label="Company number">
+              <Input {...register('companyNumber')} />
+            </FormField>
+            {company && (
+              <FormField label="Main billing contact">
+                <Controller
+                  control={control}
+                  name="billingContactId"
+                  render={({ field }) => (
+                    <EntityPicker kind="contact" value={field.value ?? null} onChange={field.onChange} label={company.billingContactName} filter={{ companyId: company.id }} placeholder="None" />
+                  )}
+                />
+              </FormField>
+            )}
+          </FormGrid>
+          <datalist id="company-classifications">
+            {['Managed services', 'Gold', 'Silver', 'Bronze', 'Break/fix', 'Prospect'].map((v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
+        </FormSection>
         <FormSection title="Contact details">
           <FormGrid cols={3}>
             <FormField label="Main phone">
               <Input {...register('phone')} />
+            </FormField>
+            <FormField label="Alternate phone">
+              <Input {...register('phone2')} />
+            </FormField>
+            <FormField label="Fax">
+              <Input {...register('fax')} />
             </FormField>
             <FormField label="Primary e-mail" error={err('email')}>
               <Input type="email" {...register('email')} />
@@ -209,6 +285,45 @@ export function CompanyFormDialog({
             </FormField>
             <FormField label="Country">
               <Input {...register('country')} />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+        <FormSection title="Administration">
+          <FormGrid cols={4}>
+            <FormField label="Tax ID">
+              <Input {...register('taxId')} />
+            </FormField>
+            <FormField label="Tax region">
+              <Input {...register('taxRegion')} />
+            </FormField>
+            <FormField label="Service desk language" hint="e.g. fr, en, nl">
+              <Input {...register('serviceDeskLanguage')} maxLength={10} />
+            </FormField>
+            <FormField label="Invoice language">
+              <Input {...register('invoiceLanguage')} maxLength={10} />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+        <FormSection title="External systems">
+          <FormGrid cols={3}>
+            <FormField label="Microsoft 365 tenant ID">
+              <Input {...register('m365TenantId')} className="font-mono" />
+            </FormField>
+            <FormField label="RMM site ID">
+              <Input {...register('rmmSiteId')} className="font-mono" />
+            </FormField>
+            <FormField label="IT Glue organisation link" hint="Passwords stay in IT Glue; link to them, never copy them here.">
+              <Input type="url" {...register('itglueOrgUrl')} placeholder="https://" />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+        <FormSection title="Alerts">
+          <FormGrid cols={2}>
+            <FormField label="Company detail alert" hint="Yellow banner on this company's page">
+              <Textarea rows={2} {...register('alertCompanyDetail')} maxLength={2000} placeholder="e.g. Managed services client: always check the contract before billing" />
+            </FormField>
+            <FormField label="Ticket alert" hint="Yellow banner on every ticket of this company and on the new-ticket form">
+              <Textarea rows={2} {...register('alertTicketDetail')} maxLength={2000} placeholder="e.g. Call the office manager before any on-site visit" />
             </FormField>
           </FormGrid>
         </FormSection>

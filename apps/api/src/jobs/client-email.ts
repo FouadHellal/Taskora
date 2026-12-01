@@ -40,6 +40,12 @@ export function emailPrefs(stored: Record<string, unknown> | null | undefined): 
   return out;
 }
 
+/** Ticket e-mail preferences of the ticket contact; "no ticket e-mails" (Autotask opt-out) turns them all off. */
+function ticketEmailPrefs(tk: { contactPrefs: Record<string, unknown> | null | undefined; contactOptOutTickets?: boolean | null }) {
+  const prefs = emailPrefs(tk.contactPrefs);
+  return tk.contactOptOutTickets ? { ...prefs, ticketCreated: false, ticketReplies: false, ticketResolved: false } : prefs;
+}
+
 export const NOTIFY_MODES = ['main', 'other', 'both'] as const;
 
 /** Where a contact receives e-mails: the main address, the second mailbox, or both. */
@@ -174,6 +180,7 @@ async function ticketInfo(db: Db, ticketId: number) {
       contactActive: s.contacts.isActive,
       contactPortal: s.contacts.portalEnabled,
       contactPrefs: s.contacts.emailPreferences,
+      contactOptOutTickets: s.contacts.optOutTickets,
       priorityName: s.ticketPriorities.name,
       statusName: s.ticketStatuses.name,
       statusColor: s.ticketStatuses.color,
@@ -275,7 +282,7 @@ export async function sendTicketCreatedEmails(db: Db, config: Config, ticketId: 
 
   // 2. Confirmation to the requester.
   const to = requesterAddresses(tk);
-  if (to.length && emailPrefs(tk.contactPrefs).ticketCreated && !(await sentBefore(db, ticketId, 'created', 'client'))) {
+  if (to.length && ticketEmailPrefs(tk).ticketCreated && !(await sentBefore(db, ticketId, 'created', 'client'))) {
     await send(ctx, to, t('createdSubject', { ref, title: tk.title }), {
       preheader: t('createdP1', { org, ref }),
       eyebrow: t('eyebrowCreated'),
@@ -337,7 +344,7 @@ export async function sendTicketResolvedEmail(db: Db, config: Config, ticketId: 
   const tk = await ticketInfo(db, ticketId);
   if (!tk || !tk.resolvedAt || !['resolved', 'closed'].includes(tk.statusCategory)) return { sent: false };
   const to = requesterAddresses(tk);
-  if (!to.length || !emailPrefs(tk.contactPrefs).ticketResolved || tk.tags?.includes('recurring')) return { sent: false };
+  if (!to.length || !ticketEmailPrefs(tk).ticketResolved || tk.tags?.includes('recurring')) return { sent: false };
   const marker = tk.resolvedAt.toISOString();
   if (await sentBefore(db, ticketId, 'resolved', 'client', marker)) return { sent: false };
   const { t, settings } = ctx;
@@ -395,7 +402,7 @@ export async function sendReplyEmail(db: Db, config: Config, noteId: number, att
   const tk = await ticketInfo(db, note.ticketId);
   const to = tk ? requesterAddresses(tk) : [];
   if (!tk || !to.length) return { sent: false as const, reason: 'no_email' };
-  if (!emailPrefs(tk.contactPrefs).ticketReplies) return { sent: false as const, reason: 'opted_out', to: to.join(', '), ticketId: tk.id };
+  if (!ticketEmailPrefs(tk).ticketReplies) return { sent: false as const, reason: 'opted_out', to: to.join(', '), ticketId: tk.id };
   const { t, settings } = ctx;
   const org = settings.organizationName;
   const author = note.author ?? t('team', { org });

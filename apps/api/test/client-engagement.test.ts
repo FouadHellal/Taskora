@@ -114,6 +114,15 @@ describe('proactive e-mails', () => {
     expect(sent.map((m) => m.to)).toEqual([['alerts@team.example', 'second@team.example']]);
   });
 
+  it('sends no ticket e-mails to a contact who opted out of them', async () => {
+    const { co, noah } = await clientCompany('Mail OptOut');
+    expect((await admin.patch(`/api/v1/contacts/${noah.id}`, { optOutTickets: true })).status).toBe(200);
+    const { sent, transport } = mailbox();
+    const t = (await admin.post('/api/v1/tickets', { title: 'Opted out', companyId: co.id, contactId: noah.id })).body;
+    await sendTicketCreatedEmails(ctx.db, smtp, t.id, transport);
+    expect(sent.map((m) => m.to)).toEqual([['alerts@team.example', 'second@team.example']]);
+  });
+
   it('tells the client when the ticket is resolved, and the IT team when the client replies', async () => {
     const { co, mia, miaPortal } = await clientCompany('Mail Gamma');
     const { sent, transport } = mailbox();
