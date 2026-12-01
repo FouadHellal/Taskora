@@ -17,6 +17,7 @@ import { handleFormError } from '@/components/form';
 import { PortalAccessCard } from '@/components/forms/portal-access';
 import { AlertBanner, CopyButton, RecordTitleBar, RecordToolbar } from '@/components/record';
 import { ChangesPanel } from '@/components/record/changes-panel';
+import { RecordNotes, RecordTodos } from '@/components/record/record-notes';
 import { LiveLinksMenu } from '@/components/record/live-links-menu';
 import { Tooltip } from '@/components/ui/overlays';
 
@@ -174,6 +175,8 @@ export default function ContactDetailPage() {
               <TabsList className="border-b-0">
                 <TabsTrigger value="tickets">Tickets</TabsTrigger>
                 <TabsTrigger value="devices">Assigned devices</TabsTrigger>
+                <TabsTrigger value="record-notes">Notes</TabsTrigger>
+                <TabsTrigger value="todos">To-dos</TabsTrigger>
                 <TabsTrigger value="changes">Changes</TabsTrigger>
               </TabsList>
             </div>
@@ -182,6 +185,12 @@ export default function ContactDetailPage() {
             </TabsContent>
             <TabsContent value="devices" className="border-t border-border">
               <RelatedCis filter={{ contactId: id }} hide={['Company', 'Assigned to']} />
+            </TabsContent>
+            <TabsContent value="record-notes" className="border-t border-border p-4">
+              <RecordNotes entity="contact" id={id} canWrite={can('companies.write')} />
+            </TabsContent>
+            <TabsContent value="todos" className="border-t border-border p-4">
+              <RecordTodos entity="contact" id={id} canWrite={can('companies.write')} />
             </TabsContent>
             <TabsContent value="changes" className="border-t border-border p-4">
               <ChangesPanel path={`/contacts/${id}/changes`} queryKey={['contact-changes', id]} />

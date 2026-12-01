@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, CalendarDays, CalendarPlus, Clock, Eye, FolderKanban, Inbox, LayoutDashboard, ListTodo, Plus, ShieldAlert, Ticket, UserCheck } from 'lucide-react';
+import { MyTodosCard } from '@/components/workspace/my-todos';
 import { TASK_STATUS, formatMinutes } from '@taskora/shared';
 import { api, type Paginated } from '@/lib/api';
 import { useAuth, useMe } from '@/lib/auth';
@@ -230,6 +231,8 @@ export default function MyWorkPage() {
                 })}
               </ul>
             </Card>
+
+            <MyTodosCard />
 
             <Card>
               <CardHeader title="Quick links" />

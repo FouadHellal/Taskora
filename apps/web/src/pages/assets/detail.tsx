@@ -25,6 +25,7 @@ import { handleFormError } from '@/components/form';
 import { TicketLink } from '@/lib/open-ticket';
 import { CopyButton, RecordTitleBar, RecordToolbar, ToolbarDivider } from '@/components/record';
 import { ChangesPanel } from '@/components/record/changes-panel';
+import { RecordNotes, RecordTodos } from '@/components/record/record-notes';
 import { LiveLinksMenu } from '@/components/record/live-links-menu';
 import { NoteBody } from '@/components/tickets/note-body';
 import { Tooltip } from '@/components/ui/overlays';
@@ -192,6 +193,8 @@ export default function CiDetailPage() {
                   <TabsTrigger value="software">Software</TabsTrigger>
                   <TabsTrigger value="activity">Activity & audit</TabsTrigger>
                   <TabsTrigger value="files">Attachments</TabsTrigger>
+                  <TabsTrigger value="record-notes">Notes</TabsTrigger>
+                  <TabsTrigger value="todos">To-dos</TabsTrigger>
                   <TabsTrigger value="changes">Changes</TabsTrigger>
                 </TabsList>
               </div>
@@ -209,6 +212,12 @@ export default function CiDetailPage() {
               </TabsContent>
               <TabsContent value="files" className="border-t border-border p-4">
                 <Attachments entityType="configuration_item" entityId={id} canWrite={can('cis.write')} />
+              </TabsContent>
+              <TabsContent value="record-notes" className="border-t border-border p-4">
+                <RecordNotes entity="ci" id={id} canWrite={can('cis.write')} />
+              </TabsContent>
+              <TabsContent value="todos" className="border-t border-border p-4">
+                <RecordTodos entity="ci" id={id} canWrite={can('cis.write')} />
               </TabsContent>
               <TabsContent value="changes" className="border-t border-border p-4">
                 <ChangesPanel path={`/configuration-items/${id}/changes`} queryKey={['ci-changes', id]} />

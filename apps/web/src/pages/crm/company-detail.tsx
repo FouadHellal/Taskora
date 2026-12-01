@@ -24,6 +24,7 @@ import { CompanyLogo, LogoEditor } from '@/components/logo';
 import { TicketLink } from '@/lib/open-ticket';
 import { AlertBanner, CopyButton, RecordTitleBar, RecordToolbar, ToolbarDivider } from '@/components/record';
 import { ChangesPanel } from '@/components/record/changes-panel';
+import { RecordNotes, RecordTodos } from '@/components/record/record-notes';
 import { LiveLinksMenu } from '@/components/record/live-links-menu';
 import { Tooltip } from '@/components/ui/overlays';
 
@@ -171,8 +172,24 @@ export default function CompanyDetailPage() {
             <TabsTrigger value="reports">Reports</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="notes">Notes & files</TabsTrigger>
+            <TabsTrigger value="record-notes">Notes</TabsTrigger>
+            <TabsTrigger value="todos">To-dos</TabsTrigger>
             <TabsTrigger value="changes">Changes</TabsTrigger>
           </TabsList>
+          <TabsContent value="record-notes" className="mt-4">
+            <Card>
+              <CardBody>
+                <RecordNotes entity="company" id={id} canWrite={can('companies.write')} />
+              </CardBody>
+            </Card>
+          </TabsContent>
+          <TabsContent value="todos" className="mt-4">
+            <Card>
+              <CardBody>
+                <RecordTodos entity="company" id={id} canWrite={can('companies.write')} />
+              </CardBody>
+            </Card>
+          </TabsContent>
           <TabsContent value="changes" className="mt-4">
             <Card>
               <CardBody>

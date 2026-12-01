@@ -28,6 +28,7 @@ import { developerRoutes } from './developer/routes.js';
 import { clientReportRoutes } from './client-reports/routes.js';
 import { omadaRoutes } from './integrations/omada-routes.js';
 import { changeRoutes } from './changes/routes.js';
+import { recordRoutes } from './records/routes.js';
 
 export async function registerModules(app: FastifyInstance) {
   await app.register(settingsRoutes);
@@ -59,4 +60,5 @@ export async function registerModules(app: FastifyInstance) {
   await app.register(clientReportRoutes);
   await app.register(omadaRoutes);
   await app.register(changeRoutes);
+  await app.register(recordRoutes);
 }
