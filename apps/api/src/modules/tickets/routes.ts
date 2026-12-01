@@ -19,6 +19,7 @@ import { can, currentUser } from '../../lib/context.js';
 import { slaEventState } from '../../lib/business-time.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import { addTicketNote, createTicket, getTicketRow, updateTicket, type TicketRow } from './service.js';
+import { ticketLinkRoutes, ticketLinks } from './links.js';
 import { runTicketRules } from '../automation/engine.js';
 import { emitTicketEvent } from '../../lib/webhooks.js';
 import { enqueue } from '../../jobs/queue.js';
@@ -68,8 +69,6 @@ export function ticketFilters(req: FastifyRequest, q: Record<string, unknown>): 
   if (q.watching === 'true') conds.push(sql`exists (select 1 from ticket_watchers w where w.ticket_id = ${s.tickets.id} and w.user_id = ${me.id})`);
   for (const [param, col] of [
     ['companyId', s.tickets.companyId],
-    ['contactId', s.tickets.contactId],
-    ['configurationItemId', s.tickets.configurationItemId],
     ['contractId', s.tickets.contractId],
     ['projectId', s.tickets.projectId],
     ['ticketTypeId', s.tickets.ticketTypeId],
@@ -81,6 +80,23 @@ export function ticketFilters(req: FastifyRequest, q: Record<string, unknown>): 
     const ids = idList(q[param]);
     if (ids.length) conds.push(inArray(col, ids));
   }
+  // Contact and CI filters also match tickets where they are linked as additional contacts / CIs.
+  const contactIds = idList(q.contactId);
+  if (contactIds.length)
+    conds.push(
+      or(
+        inArray(s.tickets.contactId, contactIds),
+        sql`exists (select 1 from ticket_contacts tc where tc.ticket_id = ${s.tickets.id} and tc.contact_id in (${sql.join(contactIds.map((i) => sql`${i}`), sql`, `)}))`,
+      ),
+    );
+  const ciIds = idList(q.configurationItemId);
+  if (ciIds.length)
+    conds.push(
+      or(
+        inArray(s.tickets.configurationItemId, ciIds),
+        sql`exists (select 1 from ticket_cis tc where tc.ticket_id = ${s.tickets.id} and tc.ci_id in (${sql.join(ciIds.map((i) => sql`${i}`), sql`, `)}))`,
+      ),
+    );
   if (q.slaState === 'breached') conds.push(sql`(${s.tickets.firstResponseBreached} or ${s.tickets.resolutionBreached} or (${s.tickets.resolvedAt} is null and ${s.tickets.slaPausedAt} is null and ${s.tickets.resolutionDueAt} < now()) or (${s.tickets.firstResponseAt} is null and ${s.tickets.firstResponseDueAt} < now()))`);
   if (q.slaState === 'at_risk') {
     conds.push(sql`${s.tickets.resolvedAt} is null and ${s.tickets.slaPausedAt} is null and (
@@ -201,6 +217,7 @@ export function toCsv(rows: Record<string, unknown>[], columns: [string, string]
 }
 
 export async function ticketRoutes(app: FastifyInstance) {
+  await app.register(ticketLinkRoutes);
   app.get('/tickets', { config: { perm: 'tickets.read' } }, async (req) => listTickets(app, req, req.query as Record<string, unknown>));
 
   /**
@@ -345,6 +362,8 @@ export async function ticketRoutes(app: FastifyInstance) {
         companyName: s.companies.name,
         companyPhone: s.companies.phone,
         companyLogoUpdatedAt: s.companies.logoUpdatedAt,
+        companyAlertTicketDetail: s.companies.alertTicketDetail,
+        contactAlertTicketDetail: s.contacts.alertTicketDetail,
         contactName: sql<string | null>`${s.contacts.firstName} || ' ' || ${s.contacts.lastName}`,
         contactEmail: s.contacts.email,
         contactPhone: s.contacts.phone,
@@ -399,9 +418,11 @@ export async function ticketRoutes(app: FastifyInstance) {
       .innerJoin(s.users, eq(s.users.id, s.ticketWatchers.userId))
       .where(eq(s.ticketWatchers.ticketId, id));
     const { slaWarningMinutes } = await getSystemSettings(app.db);
+    const links = await ticketLinks(app.db, id);
     return {
       ...t,
       ...names,
+      ...links,
       minutesWorked: time?.minutes ?? 0,
       billableMinutes: time?.billable ?? 0,
       watchers,

@@ -11,6 +11,7 @@ import type { Tx } from '../db/client.js';
 import { logos } from '../db/schema/index.js';
 import { getSystemSettings, type SystemSettings } from './settings.js';
 import type { SmtpSettings } from './mail.js';
+import { markdownEmailHtml, markdownToPlain } from './mail-markdown.js';
 
 export function escapeHtml(v: string) {
   return v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -186,12 +187,14 @@ ${
         .join('')}</tr></table>`
     : '';
   const quote = c.quote?.text.trim()
-    ? `<div style="margin:22px 0"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-bottom:8px">${escapeHtml(c.quote.label)}</div><div style="border-left:3px solid ${accent};background:#f8fafc;border-radius:0 8px 8px 0;padding:14px 16px;font-size:14px;line-height:1.6;color:#334155">${paragraphHtml(c.quote.text.trim().slice(0, 6000))}</div></div>`
+    ? `<div style="margin:22px 0"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-bottom:8px">${escapeHtml(c.quote.label)}</div><div style="border-left:3px solid ${accent};background:#f8fafc;border-radius:0 8px 8px 0;padding:14px 16px 4px;font-size:14px;line-height:1.6;color:#334155">${markdownEmailHtml(c.quote.text.trim().slice(0, 6000), accent)}</div></div>`
     : '';
   const button = c.button
     ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px 0 8px"><tr><td style="background:${accent};border-radius:8px"><a href="${escapeHtml(c.button.url)}" style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:${textOn(accent)};text-decoration:none;font-family:${font}">${escapeHtml(c.button.label)} &rarr;</a></td></tr></table>`
     : '';
   const p = (t: string) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#334155">${paragraphHtml(t)}</p>`;
+  // Body paragraphs may hold Markdown typed by a technician (e-mails sent from a ticket).
+  const md = (t: string) => `<div style="margin:0 0 4px;font-size:15px;line-height:1.65;color:#334155">${markdownEmailHtml(t, accent)}</div>`;
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(c.heading ?? c.preheader)}</title></head>
 <body style="margin:0;padding:0;background:#eef1f6;font-family:${font}">
@@ -204,7 +207,7 @@ ${
 ${c.eyebrow ? `<div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:${accent};margin-bottom:8px">${escapeHtml(c.eyebrow)}</div>` : ''}
 ${c.heading ? `<h1 style="margin:0 0 18px;font-size:23px;line-height:1.3;color:#0f172a;font-weight:700">${escapeHtml(c.heading)}</h1>` : ''}
 ${c.greeting ? p(c.greeting) : ''}
-${c.paragraphs.map(p).join('')}
+${c.paragraphs.map(md).join('')}
 ${card}${stats}${facts}${quote}${button}
 ${c.hint ? `<p style="margin:14px 0 0;font-size:13px;line-height:1.55;color:#64748b">${paragraphHtml(c.hint)}</p>` : ''}
 </td></tr>
@@ -216,12 +219,12 @@ ${sig ? `<tr><td style="padding:10px 30px 26px"><div style="border-top:1px solid
     c.heading ?? '',
     '',
     c.greeting ?? '',
-    ...c.paragraphs,
+    ...c.paragraphs.map(markdownToPlain),
     c.card ? [c.card.ref, c.card.title, c.card.status?.label].filter(Boolean).join(' · ') : '',
     ...(c.card?.facts ?? []).map(([k, v]) => `${k}: ${v}`),
     ...(c.stats ?? []).map(([k, v]) => `${k}: ${v}`),
     ...(c.facts ?? []).map(([k, v]) => `${k}: ${v}`),
-    c.quote?.text.trim() ? `\n${c.quote.label}:\n${c.quote.text.trim()}` : '',
+    c.quote?.text.trim() ? `\n${c.quote.label}:\n${markdownToPlain(c.quote.text.trim())}` : '',
     c.button ? `\n${c.button.label}: ${c.button.url}` : '',
     c.hint ? `\n${c.hint}` : '',
     sig ? `\n-- \n${sig.text}` : '',
