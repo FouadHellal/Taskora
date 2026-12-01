@@ -106,6 +106,9 @@ export function ticketFilters(req: FastifyRequest, q: Record<string, unknown>): 
       (${s.tickets.firstResponseAt} is null and ${s.tickets.firstResponseDueAt} between now() and now() + interval '1 hour') or
       (${s.tickets.resolutionDueAt} between now() and now() + interval '1 hour'))`);
   }
+  // Hygiene views: no activity for N days (default 7), no issue type.
+  if (q.staleDays) conds.push(sql`${s.tickets.lastActivityAt} < now() - make_interval(days => ${Math.max(1, Number(q.staleDays) || 7)})`);
+  if (q.issueTypeId === 'none') conds.push(isNull(s.tickets.issueTypeId));
   // Snoozed tickets (snoozedUntil in the future) are hidden from working views until they wake up.
   if (q.snoozed === 'hide') conds.push(sql`(${s.tickets.snoozedUntil} is null or ${s.tickets.snoozedUntil} <= now())`);
   else if (q.snoozed === 'only') conds.push(sql`${s.tickets.snoozedUntil} > now()`);
@@ -678,6 +681,54 @@ export async function ticketRoutes(app: FastifyInstance) {
       where r.ticket_id = ${id} or r.related_ticket_id = ${id}
       order by r.created_at desc`);
     return { data: rows.rows };
+  });
+
+  /**
+   * POST /tickets/:id/copy: a new ticket with the same customer, classification,
+   * routing, CIs and contacts (not the notes, time or status), linked as related.
+   */
+  app.post('/tickets/:id/copy', { config: { perm: 'tickets.write' } }, async (req, reply) => {
+    const id = idOf(req);
+    const me = currentUser(req);
+    const copy = await app.db.transaction(async (tx) => {
+      const src = await getTicketRow(tx, id);
+      const links = await ticketLinks(tx, id);
+      const input = ticketSchema.parse({
+        title: src.title,
+        description: src.description,
+        companyId: src.companyId,
+        contactId: src.contactId,
+        configurationItemId: src.configurationItemId,
+        locationId: src.locationId,
+        contractId: src.contractId,
+        ticketTypeId: src.ticketTypeId,
+        issueTypeId: src.issueTypeId,
+        subIssueTypeId: src.subIssueTypeId,
+        priorityId: src.priorityId,
+        queueId: src.queueId,
+        sourceId: src.sourceId,
+        slaId: src.slaId,
+        estimatedHours: src.estimatedHours,
+        tags: src.tags,
+        customFields: src.customFields,
+        category: src.category,
+        workTypeId: src.workTypeId,
+        serviceId: src.serviceId,
+      });
+      const t = await createTicket({ db: tx, userId: me.id }, input);
+      await applyNewTicketLinks(
+        tx,
+        t.id,
+        { additionalCiIds: links.additionalCis.map((c) => c.id), additionalContactIds: links.additionalContacts.map((c) => c.id) },
+        me.id,
+      );
+      await tx.insert(s.ticketRelations).values({ ticketId: t.id, relatedTicketId: id, type: 'related' }).onConflictDoNothing();
+      await tx.insert(s.ticketEvents).values({ ticketId: t.id, userId: me.id, type: 'relation_added', data: { relatedTicketId: id, type: 'related', copiedFrom: src.ticketNumber } });
+      await audit(tx, req, { action: 'create', entityType: 'ticket', entityId: t.id, summary: `${t.ticketNumber} copied from ${src.ticketNumber}` });
+      return t;
+    });
+    await runTicketRules(app.db, 'ticket.created', copy.id);
+    return reply.status(201).send(await getTicketRow(app.db, copy.id));
   });
 
   app.post('/tickets/:id/relations', { config: { perm: 'tickets.write' } }, async (req, reply) => {

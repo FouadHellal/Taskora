@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlarmClock,
+  CopyPlus,
   GitMerge,
   AppWindow,
   ChevronDown,
@@ -130,6 +131,15 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
   const [filter, setFilter] = useState<TimelineFilter>('all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
+  const copyTicket = useMutation({
+    mutationFn: () => api.post<{ id: number; ticketNumber: string }>(`/tickets/${id}/copy`, {}),
+    onSuccess: (c) => {
+      toast.success(`Copied to ${c.ticketNumber}`);
+      qc.invalidateQueries({ queryKey: ['tickets'] });
+      goMain(`/tickets/${c.id}`);
+    },
+    onError: (e) => handleFormError(e),
+  });
   const [activityQuery, setActivityQuery] = useState('');
   const [oldestFirst, setOldestFirst] = useState(false);
   const [noteFilter, setNoteFilter] = useState<'all' | 'internal' | 'public'>('all');
@@ -332,6 +342,11 @@ export default function TicketDetailPage({ standalone = false }: { standalone?: 
             {canWrite && (
               <DropdownItem onSelect={() => goMain(`/tickets/new?companyId=${t.companyId}${t.contactId ? `&contactId=${t.contactId}` : ''}`)}>
                 <Plus /> New ticket for this customer
+              </DropdownItem>
+            )}
+            {canWrite && (
+              <DropdownItem onSelect={() => copyTicket.mutate()}>
+                <CopyPlus /> Copy ticket
               </DropdownItem>
             )}
             {canWrite && (

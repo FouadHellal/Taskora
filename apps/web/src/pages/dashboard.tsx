@@ -11,6 +11,7 @@ import { Card, CardBody, CardHeader, Stat, PageLoader, Badge } from '@/component
 import { BarList, ColumnChart, Donut } from '@/components/charts';
 import { EntityPicker } from '@/components/entity-picker';
 import { DeviceStateBadge } from '@/components/badges';
+import { HygieneCard } from '@/components/workspace/hygiene-card';
 
 interface Dashboard {
   kpi: Record<string, number>;
@@ -88,6 +89,7 @@ export default function DashboardPage() {
                 />
               </CardBody>
             </Card>
+            <HygieneCard />
             <Card>
               <CardHeader title="Open tickets by priority" />
               <CardBody>

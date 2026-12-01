@@ -212,3 +212,38 @@ describe('problem and incident tickets', () => {
     expect((await admin.patch(`/api/v1/tickets/${a.id}`, { problemTicketId: null })).status).toBe(200);
   });
 });
+
+describe('copy ticket and hygiene filters', () => {
+  it('copies a ticket with its CIs and contacts and links both as related', async () => {
+    const dev = await ci('COPY-PC');
+    const extra = await ci('COPY-PC2');
+    const person = await makeContact(admin, companyId, 'Copy', 'Person');
+    const src = (await admin.post('/api/v1/tickets', { title: 'Onboard new starter', companyId, configurationItemId: dev.id, additionalCiIds: [extra.id], additionalContactIds: [person.id], tags: ['onboarding'] })).body;
+    await admin.post(`/api/v1/tickets/${src.id}/notes`, { body: 'Original note', visibility: 'internal' });
+    const r = await admin.post(`/api/v1/tickets/${src.id}/copy`, {});
+    expect(r.status).toBe(201);
+    expect(r.body.id).not.toBe(src.id);
+    expect(r.body).toMatchObject({ title: 'Onboard new starter', companyId, configurationItemId: dev.id, tags: ['onboarding'] });
+    const copy = (await admin.get(`/api/v1/tickets/${r.body.id}`)).body;
+    expect(copy.additionalCis.map((c: any) => c.id)).toEqual([extra.id]);
+    expect(copy.additionalContacts.map((c: any) => c.id)).toEqual([person.id]);
+    const notes = (await admin.get(`/api/v1/tickets/${r.body.id}/timeline`)).body.data.filter((i: any) => i.kind === 'note');
+    expect(notes).toHaveLength(0);
+    const rel = (await admin.get(`/api/v1/tickets/${r.body.id}/relations`)).body.data;
+    expect(rel.length).toBe(1);
+  });
+
+  it('finds stale tickets and tickets without an issue type', async () => {
+    const t = (await admin.post('/api/v1/tickets', { title: 'Forgotten one', companyId })).body;
+    const { schema } = await import('../src/db/client.js');
+    const { eq } = await import('drizzle-orm');
+    await ctx.db.update(schema.tickets).set({ lastActivityAt: new Date(Date.now() - 10 * 86400_000) }).where(eq(schema.tickets.id, t.id));
+    const stale = (await admin.get(`/api/v1/tickets?companyId=${companyId}&staleDays=7&pageSize=500`)).body.data.map((x: any) => x.id);
+    expect(stale).toContain(t.id);
+    const fresh = (await admin.get(`/api/v1/tickets?companyId=${companyId}&staleDays=30&pageSize=500`)).body.data.map((x: any) => x.id);
+    expect(fresh).not.toContain(t.id);
+    const noIssue = (await admin.get(`/api/v1/tickets?companyId=${companyId}&issueTypeId=none&pageSize=500`)).body.data;
+    expect(noIssue.every((x: any) => x.issueTypeName === null)).toBe(true);
+    expect(noIssue.map((x: any) => x.id)).toContain(t.id);
+  });
+});

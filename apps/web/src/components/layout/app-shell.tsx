@@ -100,7 +100,7 @@ export function AppShell() {
           </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
       ) : (
-        <aside className={cn('flex shrink-0 flex-col bg-sidebar text-sidebar-fg transition-[width] duration-150', collapsed ? 'w-14' : 'w-60')}>
+        <aside className={cn('flex shrink-0 flex-col bg-sidebar text-sidebar-fg transition-[width] duration-150 print:hidden', collapsed ? 'w-14' : 'w-60')}>
           {brand}
           <SidebarNav collapsed={collapsed} counts={counts.data} />
           <button
@@ -115,7 +115,7 @@ export function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 sm:gap-3 sm:px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 sm:gap-3 sm:px-4 print:hidden">
           {narrow && (
             <Button variant="ghost" size="icon" onClick={() => setMenuOpen(true)} aria-label={t('Open menu')}>
               <Menu />
