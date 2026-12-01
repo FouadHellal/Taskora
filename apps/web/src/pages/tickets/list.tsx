@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, Columns3, Download, Flag, Inbox, Plus, Star, Ticket, Trash2, Upload, X } from 'lucide-react';
-import { TICKET_EXPORT_COLUMNS } from '@taskora/shared';
+import { formatMinutes, TICKET_EXPORT_COLUMNS } from '@taskora/shared';
 import { toast } from 'sonner';
 import { api, downloadUrl, type Paginated } from '@/lib/api';
 import { useAuth, useMe } from '@/lib/auth';
 import { opts, useLookups, userOpts } from '@/lib/lookups';
-import { cn, fmtRelative } from '@/lib/utils';
+import { cn, fmtRelative, fmtStamp } from '@/lib/utils';
 import { useTableState } from '@/hooks/use-table-state';
 import { DataTable, type Column } from '@/components/data-table';
 import { FilterSelect, ListLayout, PageHeader, SearchInput } from '@/components/page';
@@ -61,6 +61,8 @@ export interface TicketRow {
   createdAt: string;
   lastActivityAt: string;
   minutesWorked: number;
+  estimatedHours?: number | null;
+  snoozedUntil?: string | null;
   sla: { firstResponse: SlaState; resolution: SlaState; overall: SlaState };
 }
 
@@ -125,6 +127,35 @@ export const ticketColumns: Column<TicketRow>[] = [
   },
 ];
 
+/** Extra columns, hidden until the user turns them on in the column chooser. */
+export const extraTicketColumns: Column<TicketRow>[] = [
+  { header: 'Contact', meta: { mobile: 'hide' }, cell: ({ row }) => <span className="text-muted">{row.original.contactName ?? '—'}</span> },
+  { header: 'Primary CI', meta: { mobile: 'hide' }, cell: ({ row }) => <span className="text-muted">{row.original.ciName ?? '—'}</span> },
+  { header: 'Ticket type', meta: { mobile: 'hide' }, cell: ({ row }) => <span className="text-muted">{row.original.ticketTypeName ?? '—'}</span> },
+  { header: 'Issue type', meta: { mobile: 'hide' }, cell: ({ row }) => <span className="text-muted">{row.original.issueTypeName ?? '—'}</span> },
+  {
+    header: 'Worked / estimate',
+    meta: { align: 'right', mobile: 'hide' },
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap tabular-nums text-muted">
+        {formatMinutes(row.original.minutesWorked)} / {row.original.estimatedHours ? `${row.original.estimatedHours} h` : '—'}
+      </span>
+    ),
+  },
+  {
+    header: 'Age (days)',
+    meta: { align: 'right', sortKey: 'createdAt', mobile: 'hide' },
+    cell: ({ row }) => <span className="tabular-nums text-muted">{Math.floor((Date.now() - new Date(row.original.createdAt).getTime()) / 86400_000)}</span>,
+  },
+  { header: 'Created', meta: { sortKey: 'createdAt', mobile: 'hide' }, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-muted">{fmtStamp(row.original.createdAt)}</span> },
+  { header: 'Due date', meta: { mobile: 'hide' }, cell: ({ row }) => <span className="whitespace-nowrap text-xs text-muted">{row.original.dueAt ? fmtStamp(row.original.dueAt) : '—'}</span> },
+  {
+    header: 'Snoozed until',
+    meta: { mobile: 'hide' },
+    cell: ({ row }) => <span className="whitespace-nowrap text-xs text-muted">{row.original.snoozedUntil && new Date(row.original.snoozedUntil).getTime() > Date.now() ? fmtStamp(row.original.snoozedUntil) : '—'}</span>,
+  },
+];
+
 interface SavedView {
   id: number;
   name: string;
@@ -149,15 +180,26 @@ export default function TicketListPage({ preset = 'all' }: { preset?: keyof type
   const lookups = useLookups();
   const t = useTableState({ sort: 'lastActivityAt', order: 'desc', filters: p.filters });
   const hidden = new Set((me.preferences.ticketColumns as string[] | undefined) ?? []);
+  // Extra columns are opt-in, so existing column choices stay as they were.
+  const extras = new Set((me.preferences.ticketExtraColumns as string[] | undefined) ?? []);
+  const extraHeaders = new Set(extraTicketColumns.map((c) => String(c.header)));
   const toggleColumn = async (header: string) => {
-    const next = new Set(hidden);
-    if (next.has(header)) next.delete(header);
-    else next.add(header);
-    await api.patch('/auth/preferences', { ticketColumns: [...next] });
+    if (extraHeaders.has(header)) {
+      const next = new Set(extras);
+      if (next.has(header)) next.delete(header);
+      else next.add(header);
+      await api.patch('/auth/preferences', { ticketExtraColumns: [...next] });
+    } else {
+      const next = new Set(hidden);
+      if (next.has(header)) next.delete(header);
+      else next.add(header);
+      await api.patch('/auth/preferences', { ticketColumns: [...next] });
+    }
     await refresh();
   };
-  const optionalHeaders = ticketColumns.map((c) => String(c.header)).filter((h) => h !== 'Ticket' && h !== 'Title');
-  const visibleColumns = ticketColumns.filter((c) => !hidden.has(String(c.header)));
+  const optionalHeaders = [...ticketColumns, ...extraTicketColumns].map((c) => String(c.header)).filter((h) => h !== 'Ticket' && h !== 'Title');
+  const isShown = (h: string) => (extraHeaders.has(h) ? extras.has(h) : !hidden.has(h));
+  const visibleColumns = [...ticketColumns, ...extraTicketColumns.filter((c) => extras.has(String(c.header)))].filter((c) => isShown(String(c.header)));
   const [selection, setSelection] = useState<Record<string, boolean>>({});
   const [saveOpen, setSaveOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -268,7 +310,7 @@ export default function TicketListPage({ preset = 'all' }: { preset?: keyof type
                         void toggleColumn(h);
                       }}
                     >
-                      <input type="checkbox" readOnly checked={!hidden.has(h)} className="accent-[var(--primary)]" />
+                      <input type="checkbox" readOnly checked={isShown(h)} className="accent-[var(--primary)]" />
                       {h}
                     </DropdownItem>
                   ))}

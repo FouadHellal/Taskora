@@ -184,7 +184,7 @@ export async function authRoutes(app: FastifyInstance) {
     const me = currentUser(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const allowed: Record<string, unknown> = {};
-    for (const key of ['theme', 'sidebarCollapsed', 'ticketColumns', 'defaultTicketView', 'emailNotifications', 'language', 'ticketOpenMode', 'ticketTab']) {
+    for (const key of ['theme', 'sidebarCollapsed', 'ticketColumns', 'ticketExtraColumns', 'defaultTicketView', 'emailNotifications', 'language', 'ticketOpenMode', 'ticketTab']) {
       if (key in body) allowed[key] = body[key];
     }
     if (typeof body.timezone === 'string' && body.timezone.length < 64) {

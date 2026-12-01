@@ -7,7 +7,7 @@ import { api, ApiError } from '@/lib/api';
 import { useLookups } from '@/lib/lookups';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
-import { Select } from '../ui/input';
+import { Checkbox, Select } from '../ui/input';
 import { Tooltip } from '../ui/overlays';
 import { EntityPicker } from '../entity-picker';
 import type { LinkedCi, LinkedContact, LinkedResource, TicketDetail, TicketLinks } from './ticket-types';
@@ -256,6 +256,14 @@ export function ResourcesCard({ t, canWrite, onPatch }: { t: TicketDetail; canWr
             </Select>
           </AddRow>
         )}
+      </div>
+      <div className="border-t border-border pt-2">
+        <Checkbox
+          label="Notify resources when a note is added"
+          checked={!!t.notifyResourcesOnNote}
+          disabled={!canWrite}
+          onChange={(e) => onPatch({ notifyResourcesOnNote: e.target.checked })}
+        />
       </div>
     </div>
   );

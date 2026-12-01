@@ -78,6 +78,7 @@ export interface TicketDetail {
   resolutionPlanAt: string | null;
   snoozedUntil: string | null;
   problemTicketId: number | null;
+  notifyResourcesOnNote: boolean;
   problem: { id: number; ticketNumber: string; title: string; statusName: string; statusColor: string } | null;
   incidents: { id: number; ticketNumber: string; title: string; companyName: string; statusName: string; statusColor: string; statusCategory: string }[];
   additionalContacts: LinkedContact[];

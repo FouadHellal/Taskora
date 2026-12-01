@@ -402,10 +402,14 @@ export async function addTicketNote(
   }
 
   const watchers = await db.select({ userId: s.ticketWatchers.userId }).from(s.ticketWatchers).where(eq(s.ticketWatchers.ticketId, ticketId));
+  // "Notify resources when a note is added": the secondary resources are told too.
+  const secondary = ticket.notifyResourcesOnNote
+    ? await db.select({ userId: s.ticketResources.userId }).from(s.ticketResources).where(eq(s.ticketResources.ticketId, ticketId))
+    : [];
   await notifyFromTemplate(
     db,
     'ticket.note_added',
-    [ticket.assignedUserId, ...watchers.map((w) => w.userId)],
+    [...new Set([ticket.assignedUserId, ...watchers.map((w) => w.userId), ...secondary.map((r) => r.userId)])],
     await ticketVars(db, ticket, ctx.userId),
     { type: 'ticket.note_added', title: `New note on ${ticket.ticketNumber}`, body: noteImagesToText(input.body).slice(0, 200), link: `/tickets/${ticketId}`, entityType: 'ticket', entityId: ticketId },
     ctx.userId,

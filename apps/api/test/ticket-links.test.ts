@@ -247,3 +247,16 @@ describe('copy ticket and hygiene filters', () => {
     expect(noIssue.map((x: any) => x.id)).toContain(t.id);
   });
 });
+
+describe('notify resources on note', () => {
+  it('notifies secondary resources about new notes only when the ticket asks for it', async () => {
+    const helper = await userClient(ctx, 'technician');
+    const t = (await admin.post('/api/v1/tickets', { title: 'Team ticket', companyId, secondaryResources: [{ userId: helper.userId }] })).body;
+    const count = async () => (await helper.get('/api/v1/notifications')).body.data.filter((n: any) => n.entityId === t.id).length;
+    await admin.post(`/api/v1/tickets/${t.id}/notes`, { body: 'First note', visibility: 'internal' });
+    expect(await count()).toBe(0);
+    await admin.patch(`/api/v1/tickets/${t.id}`, { notifyResourcesOnNote: true });
+    await admin.post(`/api/v1/tickets/${t.id}/notes`, { body: 'Second note', visibility: 'internal' });
+    expect(await count()).toBe(1);
+  });
+});
