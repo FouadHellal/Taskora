@@ -9,7 +9,7 @@ import { cn, fmtStamp } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Input, Select } from '../ui/input';
 import { Avatar } from '../ui/misc';
-import { Tooltip } from '../ui/overlays';
+import { ConfirmDialog, Tooltip } from '../ui/overlays';
 import { ImageTextarea } from '../tickets/image-paste';
 import { NoteBody } from '../tickets/note-body';
 
@@ -44,6 +44,7 @@ export function RecordNotes({ entity, id, canWrite }: { entity: RecordEntity; id
   const q = useQuery({ queryKey: key, queryFn: () => api.get<{ data: RecordNote[] }>(`/records/${entity}/${id}/notes`) });
   const [body, setBody] = useState('');
   const [editing, setEditing] = useState<{ id: number; body: string } | null>(null);
+  const [deleting, setDeleting] = useState<RecordNote | null>(null);
   const add = useMutation({
     mutationFn: () => api.post(`/records/${entity}/${id}/notes`, { body }),
     onSuccess: () => {
@@ -62,7 +63,10 @@ export function RecordNotes({ entity, id, canWrite }: { entity: RecordEntity; id
   });
   const remove = useMutation({
     mutationFn: (noteId: number) => api.delete(`/records/${entity}/${id}/notes/${noteId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+    onSuccess: () => {
+      setDeleting(null);
+      qc.invalidateQueries({ queryKey: key });
+    },
     onError: (e) => fail(e, 'delete the note'),
   });
   const notes = q.data?.data ?? [];
@@ -106,7 +110,7 @@ export function RecordNotes({ entity, id, canWrite }: { entity: RecordEntity; id
                         </Button>
                       </Tooltip>
                       <Tooltip content="Delete note">
-                        <Button size="icon-sm" variant="ghost" aria-label="Delete note" onClick={() => confirm('Delete this note?') && remove.mutate(n.id)}>
+                        <Button size="icon-sm" variant="ghost" aria-label="Delete note" onClick={() => setDeleting(n)}>
                           <Trash2 />
                         </Button>
                       </Tooltip>
@@ -135,6 +139,16 @@ export function RecordNotes({ entity, id, canWrite }: { entity: RecordEntity; id
           ))}
         </ol>
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title={deleting ? `Delete the note from ${fmtStamp(deleting.createdAt)}?` : 'Delete note?'}
+        description="The note is removed for everyone. This cannot be undone."
+        confirmLabel="Delete note"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+      />
     </div>
   );
 }
@@ -148,6 +162,7 @@ export function RecordTodos({ entity, id, canWrite }: { entity: RecordEntity; id
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
   const [assignee, setAssignee] = useState('');
+  const [deletingTodo, setDeletingTodo] = useState<ToDo | null>(null);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: key });
     qc.invalidateQueries({ queryKey: ['todos-mine'] });
@@ -168,7 +183,10 @@ export function RecordTodos({ entity, id, canWrite }: { entity: RecordEntity; id
   });
   const remove = useMutation({
     mutationFn: (todoId: number) => api.delete(`/records/${entity}/${id}/todos/${todoId}`),
-    onSuccess: refresh,
+    onSuccess: () => {
+      setDeletingTodo(null);
+      refresh();
+    },
     onError: (e) => fail(e, 'delete the to-do'),
   });
   const todos = q.data?.data ?? [];
@@ -220,7 +238,7 @@ export function RecordTodos({ entity, id, canWrite }: { entity: RecordEntity; id
                 </div>
                 {canWrite && (
                   <Tooltip content="Delete to-do">
-                    <Button size="icon-sm" variant="ghost" aria-label={`Delete "${t.title}"`} className="opacity-60 group-hover:opacity-100" onClick={() => remove.mutate(t.id)}>
+                    <Button size="icon-sm" variant="ghost" aria-label={`Delete "${t.title}"`} className="opacity-60 group-hover:opacity-100" onClick={() => setDeletingTodo(t)}>
                       <Trash2 />
                     </Button>
                   </Tooltip>
@@ -230,6 +248,16 @@ export function RecordTodos({ entity, id, canWrite }: { entity: RecordEntity; id
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={!!deletingTodo}
+        onOpenChange={(o) => !o && setDeletingTodo(null)}
+        title={deletingTodo ? `Delete the to-do "${deletingTodo.title}"?` : 'Delete to-do?'}
+        description="Mark it as done instead if you want to keep a record of it."
+        confirmLabel="Delete to-do"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => deletingTodo && remove.mutate(deletingTodo.id)}
+      />
     </div>
   );
 }

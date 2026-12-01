@@ -149,7 +149,7 @@ const TOOLS: { format: MdFormat; label: string; icon: typeof Bold; keys?: string
 
 const SHORTCUTS: Record<string, MdFormat> = { b: 'bold', i: 'italic', k: 'link' };
 
-const toolClass = 'flex size-7 items-center justify-center rounded text-muted hover:bg-surface hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
+const toolClass = 'flex size-10 items-center sm:size-7 justify-center rounded text-muted hover:bg-surface hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
 
 /**
  * Markdown text field for ticket texts: formatting toolbar, Write / Preview,

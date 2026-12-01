@@ -8,7 +8,7 @@ import { useMe } from '@/lib/auth';
 import { cn, fmtDateTime, fmtStamp, fmtTime } from '@/lib/utils';
 import { Avatar, Badge } from '../ui/misc';
 import { Button } from '../ui/button';
-import { Tooltip } from '../ui/overlays';
+import { ConfirmDialog, Tooltip } from '../ui/overlays';
 import type { TimelineItem } from './ticket-types';
 import { NoteBody } from './note-body';
 import { ImageTextarea } from './image-paste';
@@ -393,9 +393,14 @@ function NoteItem({ ticketId, item }: { ticketId: number; item: NoteTimelineItem
     },
     onError: () => toast.error('Could not update the note'),
   });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation({
     mutationFn: () => api.delete(`/tickets/${ticketId}/notes/${item.note.id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['timeline', ticketId] }),
+    onSuccess: () => {
+      setConfirmDelete(false);
+      qc.invalidateQueries({ queryKey: ['timeline', ticketId] });
+    },
+    onError: () => toast.error('Could not delete the note. Try again.'),
   });
   const style = noteStyle(item);
   const insight = item.note.kind === 'insight';
@@ -446,7 +451,7 @@ function NoteItem({ ticketId, item }: { ticketId: number; item: NoteTimelineItem
                 </Button>
               </Tooltip>
               <Tooltip content="Delete note">
-                <Button size="icon-sm" variant="ghost" onClick={() => confirm('Delete this note?') && remove.mutate()} aria-label="Delete note">
+                <Button size="icon-sm" variant="ghost" onClick={() => setConfirmDelete(true)} aria-label="Delete note">
                   <Trash2 />
                 </Button>
               </Tooltip>
@@ -472,6 +477,16 @@ function NoteItem({ ticketId, item }: { ticketId: number; item: NoteTimelineItem
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete this ${style.label.toLowerCase()} by ${author}?`}
+        description="The note is removed from the ticket for everyone. This cannot be undone."
+        confirmLabel="Delete note"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => remove.mutate()}
+      />
     </div>
   );
 }
