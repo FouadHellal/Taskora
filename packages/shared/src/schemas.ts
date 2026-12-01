@@ -903,3 +903,16 @@ export const omadaSiteMappingSchema = z.object({
   companyId: optId,
   enabled: z.boolean().default(true),
 });
+
+/** Billable items on a ticket: parts, licences, travel, other expenses (Autotask "Charges & Expenses"). */
+export const ticketChargeSchema = z.object({
+  description: reqText(500),
+  quantity: z.coerce.number().positive().max(100000).default(1),
+  unitPrice: z.coerce.number().min(0).max(10_000_000).default(0),
+  unitCost: optNumber,
+  billable: z.boolean().default(true),
+  productId: optId,
+  serviceId: optId,
+  chargedOn: optDate,
+});
+export type TicketChargeInput = z.infer<typeof ticketChargeSchema>;

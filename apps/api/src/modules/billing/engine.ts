@@ -31,6 +31,7 @@ export interface DraftLine {
   amount: number;
   timeEntryId?: number | null;
   expenseId?: number | null;
+  ticketChargeId?: number | null;
   contractServiceId?: number | null;
   contractId?: number | null;
   servicePeriodStart?: string | null;
@@ -76,6 +77,16 @@ export interface ExpenseInput {
   amount: number;
 }
 
+export interface ChargeInput {
+  id: number;
+  chargedOn: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  ticketId: number;
+  ticketNumber: string;
+}
+
 export interface BillingInputs {
   contracts: ContractInput[];
   /** Keys (see `lineKey`) of contract lines already on non-void invoices. */
@@ -84,6 +95,8 @@ export interface BillingInputs {
   legacyRanges: Map<number, [string, string][]>;
   time: TimeInput[];
   expenses: ExpenseInput[];
+  /** Billable ticket charges (parts, licences, travel…), billed with the expenses. */
+  charges?: ChargeInput[];
 }
 
 /** Identity of a contract line, used to never bill the same fee/period/block/ticket twice. */
@@ -172,7 +185,7 @@ function periodText(p: BillingPeriod) {
 }
 
 /** Pure: turns billing inputs into invoice lines. */
-export function buildDraftLines(inputs: BillingInputs, o: DraftOptions): { lines: DraftLine[]; timeEntryIds: number[]; expenseIds: number[] } {
+export function buildDraftLines(inputs: BillingInputs, o: DraftOptions): { lines: DraftLine[]; timeEntryIds: number[]; expenseIds: number[]; chargeIds: number[] } {
   const lines: DraftLine[] = [];
   let order = 0;
   const billed = new Set(inputs.billedKeys);
@@ -270,7 +283,24 @@ export function buildDraftLines(inputs: BillingInputs, o: DraftOptions): { lines
       expenseIds.push(x.id);
     }
   }
-  return { lines, timeEntryIds, expenseIds };
+  const chargeIds: number[] = [];
+  if (o.includeExpenses) {
+    for (const c of inputs.charges ?? []) {
+      const amount = round2(c.quantity * c.unitPrice);
+      lines.push({
+        kind: 'expense',
+        description: `${c.chargedOn} ${c.ticketNumber} ${c.description}`.slice(0, 500),
+        quantity: c.quantity,
+        unitPrice: c.unitPrice,
+        amount,
+        ticketChargeId: c.id,
+        ticketId: c.ticketId,
+        sortOrder: order++,
+      });
+      chargeIds.push(c.id);
+    }
+  }
+  return { lines, timeEntryIds, expenseIds, chargeIds };
 }
 
 /* --------------------------------------------------------------- gathering */
@@ -428,7 +458,31 @@ export async function gatherBillingInputs(db: Tx, o: DraftOptions, tz: string): 
         .orderBy(asc(s.expenses.expenseDate), asc(s.expenses.id))
     : [];
 
-  return { contracts: contractInputs, billedKeys, legacyRanges, time, expenses };
+  const charges: ChargeInput[] = o.includeExpenses
+    ? await db
+        .select({
+          id: s.ticketCharges.id,
+          chargedOn: s.ticketCharges.chargedOn,
+          description: s.ticketCharges.description,
+          quantity: s.ticketCharges.quantity,
+          unitPrice: s.ticketCharges.unitPrice,
+          ticketId: s.ticketCharges.ticketId,
+          ticketNumber: s.tickets.ticketNumber,
+        })
+        .from(s.ticketCharges)
+        .innerJoin(s.tickets, eq(s.tickets.id, s.ticketCharges.ticketId))
+        .where(
+          and(
+            eq(s.tickets.companyId, o.companyId),
+            eq(s.ticketCharges.billable, true),
+            isNull(s.ticketCharges.invoiceId),
+            sql`${s.ticketCharges.chargedOn} between ${o.periodStart}::date and ${o.periodEnd}::date`,
+          ),
+        )
+        .orderBy(asc(s.ticketCharges.chargedOn), asc(s.ticketCharges.id))
+    : [];
+
+  return { contracts: contractInputs, billedKeys, legacyRanges, time, expenses, charges };
 }
 
 /** Lines (sorted) plus totals for the given tax rate. */

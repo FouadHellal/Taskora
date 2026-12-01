@@ -840,6 +840,8 @@ export const invoiceLines = pgTable(
     amount: money('amount').notNull(),
     timeEntryId: integer('time_entry_id').references((): AnyPgColumn => timeEntries.id, { onDelete: 'set null' }),
     expenseId: integer('expense_id').references(() => expenses.id, { onDelete: 'set null' }),
+    /** Ticket charge (part, licence, travel…) billed by this line. */
+    ticketChargeId: integer('ticket_charge_id').references((): AnyPgColumn => ticketCharges.id, { onDelete: 'set null' }),
     contractServiceId: integer('contract_service_id').references(() => contractServices.id, { onDelete: 'set null' }),
     /** Contract the line bills (recurring fee, service, fixed price, block, per-ticket fee). */
     contractId: integer('contract_id').references(() => contracts.id, { onDelete: 'set null' }),

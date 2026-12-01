@@ -1,0 +1,2 @@
+ALTER TABLE "invoice_lines" ADD COLUMN "ticket_charge_id" integer;--> statement-breakpoint
+ALTER TABLE "invoice_lines" ADD CONSTRAINT "invoice_lines_ticket_charge_id_ticket_charges_id_fk" FOREIGN KEY ("ticket_charge_id") REFERENCES "public"."ticket_charges"("id") ON DELETE set null ON UPDATE no action;

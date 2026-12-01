@@ -32,6 +32,7 @@ async function recalcInvoice(tx: Tx, invoiceId: number) {
 async function releaseInvoice(tx: Tx, invoiceId: number) {
   await tx.update(s.timeEntries).set({ invoiceId: null, status: 'approved' }).where(eq(s.timeEntries.invoiceId, invoiceId));
   await tx.update(s.expenses).set({ invoiceId: null }).where(eq(s.expenses.invoiceId, invoiceId));
+  await tx.update(s.ticketCharges).set({ invoiceId: null }).where(eq(s.ticketCharges.invoiceId, invoiceId));
   await setBlocksPaid(tx, invoiceId, false);
 }
 
@@ -230,7 +231,7 @@ export async function billingRoutes(app: FastifyInstance) {
       const contractIds = (await tx.select({ id: s.contracts.id }).from(s.contracts).where(eq(s.contracts.companyId, input.companyId))).map((c) => c.id);
       await recomputeCoverage(tx, contractIds);
       const inputs = await gatherBillingInputs(tx, input, settings.timezone);
-      const { lines, timeEntryIds, expenseIds } = buildDraftLines(inputs, input);
+      const { lines, timeEntryIds, expenseIds, chargeIds } = buildDraftLines(inputs, input);
       if (!lines.length) throw nothingToBill(company.name, input);
       const [invoice] = await tx
         .insert(s.invoices)
@@ -248,6 +249,7 @@ export async function billingRoutes(app: FastifyInstance) {
       await tx.insert(s.invoiceLines).values(lines.map((l) => ({ ...l, invoiceId: invoice!.id })));
       if (timeEntryIds.length) await tx.update(s.timeEntries).set({ invoiceId: invoice!.id }).where(inArray(s.timeEntries.id, timeEntryIds));
       if (expenseIds.length) await tx.update(s.expenses).set({ invoiceId: invoice!.id }).where(inArray(s.expenses.id, expenseIds));
+      if (chargeIds.length) await tx.update(s.ticketCharges).set({ invoiceId: invoice!.id }).where(inArray(s.ticketCharges.id, chargeIds));
       await recalcInvoice(tx, invoice!.id);
       await audit(tx, req, { action: 'create', entityType: 'invoice', entityId: invoice!.id, summary: `${invoice!.invoiceNumber} draft with ${lines.length} lines` });
       return invoice!.id;
@@ -331,6 +333,7 @@ export async function billingRoutes(app: FastifyInstance) {
       const [line] = await tx.delete(s.invoiceLines).where(and(eq(s.invoiceLines.id, idOf(req, 'lineId')), eq(s.invoiceLines.invoiceId, id))).returning();
       if (line?.timeEntryId) await tx.update(s.timeEntries).set({ invoiceId: null }).where(eq(s.timeEntries.id, line.timeEntryId));
       if (line?.expenseId) await tx.update(s.expenses).set({ invoiceId: null }).where(eq(s.expenses.id, line.expenseId));
+      if (line?.ticketChargeId) await tx.update(s.ticketCharges).set({ invoiceId: null }).where(eq(s.ticketCharges.id, line.ticketChargeId));
       await recalcInvoice(tx, id);
     });
     return loadInvoice(id);

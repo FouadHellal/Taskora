@@ -120,6 +120,13 @@
       "when": 1796133976605,
       "tag": "0016_autotask_parity",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796144008547,
+      "tag": "0017_invoice_line_ticket_charge",
+      "breakpoints": true
     }
   ]
 }

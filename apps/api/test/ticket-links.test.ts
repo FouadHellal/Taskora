@@ -154,3 +154,61 @@ describe('CI page data', () => {
     expect(d2.installedByName).toBeTruthy();
   });
 });
+
+describe('ticket history insights', () => {
+  it('lists the last tickets of the same CI (also as additional CI), contact and company', async () => {
+    const dev = await ci('HIST-PC');
+    const person = await makeContact(admin, companyId, 'Hist', 'Person');
+    const older = (await admin.post('/api/v1/tickets', { title: 'Older on PC', companyId, additionalCiIds: [dev.id], additionalContactIds: [person.id] })).body;
+    const current = (await admin.post('/api/v1/tickets', { title: 'Current', companyId, configurationItemId: dev.id, contactId: person.id })).body;
+    const h = (await admin.get(`/api/v1/tickets/${current.id}/history`)).body;
+    expect(h.ci.rows.map((r: any) => r.id)).toEqual([older.id]);
+    expect(h.contact.rows.map((r: any) => r.id)).toEqual([older.id]);
+    expect(h.company.total).toBeGreaterThan(1);
+    expect(h.company.rows.length).toBeLessThanOrEqual(5);
+    expect(h.company.rows.some((r: any) => r.id === current.id)).toBe(false);
+    const none = (await admin.get(`/api/v1/tickets/${older.id}/history`)).body;
+    expect(none.ci).toBeNull();
+  });
+});
+
+describe('snooze', () => {
+  it('hides snoozed tickets from working views until the date passes', async () => {
+    const t = (await admin.post('/api/v1/tickets', { title: 'Wait for the vendor', companyId })).body;
+    const future = new Date(Date.now() + 2 * 86400_000).toISOString();
+    const r = await admin.patch(`/api/v1/tickets/${t.id}`, { snoozedUntil: future });
+    expect(new Date(r.body.snoozedUntil).getTime()).toBe(new Date(future).getTime());
+    const ids = async (snoozed: string) => (await admin.get(`/api/v1/tickets?companyId=${companyId}&snoozed=${snoozed}&pageSize=500`)).body.data.map((x: any) => x.id);
+    expect(await ids('hide')).not.toContain(t.id);
+    expect(await ids('only')).toContain(t.id);
+    // Once the date has passed it is back in the queue.
+    await admin.patch(`/api/v1/tickets/${t.id}`, { snoozedUntil: new Date(Date.now() - 60_000).toISOString() });
+    expect(await ids('hide')).toContain(t.id);
+    expect(await ids('only')).not.toContain(t.id);
+    const changes = (await admin.get(`/api/v1/tickets/${t.id}/changes`)).body.data.filter((c: any) => c.field === 'snoozedUntil');
+    expect(changes.length).toBe(2);
+  });
+});
+
+describe('problem and incident tickets', () => {
+  it('links incidents to a problem, lists them and refuses loops and chains', async () => {
+    const problem = (await admin.post('/api/v1/tickets', { title: 'Mail server outage (problem)', companyId })).body;
+    const a = (await admin.post('/api/v1/tickets', { title: 'Cannot send mail', companyId })).body;
+    const b = (await admin.post('/api/v1/tickets', { title: 'Outlook disconnected', companyId: otherCompanyId })).body;
+    expect((await admin.patch(`/api/v1/tickets/${a.id}`, { problemTicketId: problem.id })).status).toBe(200);
+    expect((await admin.patch(`/api/v1/tickets/${b.id}`, { problemTicketId: problem.id })).status).toBe(200);
+
+    const p = (await admin.get(`/api/v1/tickets/${problem.id}`)).body;
+    expect(p.incidents.map((i: any) => i.id).sort()).toEqual([a.id, b.id].sort());
+    expect((await admin.get(`/api/v1/tickets/${a.id}`)).body.problem).toMatchObject({ id: problem.id, ticketNumber: problem.ticketNumber });
+
+    expect((await admin.patch(`/api/v1/tickets/${problem.id}`, { problemTicketId: problem.id })).status).toBe(400);
+    const c = (await admin.post('/api/v1/tickets', { title: 'Another', companyId })).body;
+    expect((await admin.patch(`/api/v1/tickets/${c.id}`, { problemTicketId: a.id })).status).toBe(400); // a is an incident
+    expect((await admin.patch(`/api/v1/tickets/${problem.id}`, { problemTicketId: c.id })).status).toBe(400); // problem has incidents
+
+    const changes = (await admin.get(`/api/v1/tickets/${a.id}/changes`)).body.data.find((r: any) => r.field === 'problemTicketId');
+    expect(changes.newValue).toContain(problem.ticketNumber);
+    expect((await admin.patch(`/api/v1/tickets/${a.id}`, { problemTicketId: null })).status).toBe(200);
+  });
+});

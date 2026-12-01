@@ -11,6 +11,7 @@ import {
   TICKET_EXPORT_COLUMNS,
 } from '@taskora/shared';
 import * as s from '../../db/schema/index.js';
+import type { Tx } from '../../db/client.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { idOf } from '../../lib/params.js';
@@ -19,6 +20,8 @@ import { can, currentUser } from '../../lib/context.js';
 import { slaEventState } from '../../lib/business-time.js';
 import { getSystemSettings } from '../../lib/settings.js';
 import { addTicketNote, createTicket, getTicketRow, updateTicket, type TicketRow } from './service.js';
+import { ticketChargeRoutes } from './charges.js';
+import { ticketHistoryRoutes } from './history.js';
 import { applyNewTicketLinks, newTicketLinksSchema, ticketLinkRoutes, ticketLinks } from './links.js';
 import { runTicketRules } from '../automation/engine.js';
 import { emitTicketEvent } from '../../lib/webhooks.js';
@@ -103,6 +106,9 @@ export function ticketFilters(req: FastifyRequest, q: Record<string, unknown>): 
       (${s.tickets.firstResponseAt} is null and ${s.tickets.firstResponseDueAt} between now() and now() + interval '1 hour') or
       (${s.tickets.resolutionDueAt} between now() and now() + interval '1 hour'))`);
   }
+  // Snoozed tickets (snoozedUntil in the future) are hidden from working views until they wake up.
+  if (q.snoozed === 'hide') conds.push(sql`(${s.tickets.snoozedUntil} is null or ${s.tickets.snoozedUntil} <= now())`);
+  else if (q.snoozed === 'only') conds.push(sql`${s.tickets.snoozedUntil} > now()`);
   if (q.tag) conds.push(sql`${String(q.tag)} = any(${s.tickets.tags})`);
   if (q.createdFrom) conds.push(gte(s.tickets.createdAt, new Date(String(q.createdFrom))));
   if (q.createdTo) conds.push(lte(s.tickets.createdAt, new Date(String(q.createdTo))));
@@ -176,6 +182,7 @@ export async function listTickets(app: FastifyInstance, req: FastifyRequest, que
       lastActivityAt: s.tickets.lastActivityAt,
       minutesWorked: sql<number>`(select coalesce(sum(duration_minutes),0)::int from time_entries te where te.ticket_id = ${s.tickets.id})`,
       estimatedHours: s.tickets.estimatedHours,
+      snoozedUntil: s.tickets.snoozedUntil,
     })
     .from(s.tickets)
     .innerJoin(s.companies, eq(s.companies.id, s.tickets.companyId))
@@ -217,8 +224,24 @@ export function toCsv(rows: Record<string, unknown>[], columns: [string, string]
   return [head, ...rows.map((r) => columns.map(([key]) => csvEscape(r[key])).join(','))].join('\r\n');
 }
 
+/**
+ * An incident can point to one problem ticket. The problem cannot be the ticket
+ * itself, cannot be an incident of another problem, and a ticket that already
+ * has incidents cannot become an incident (no chains).
+ */
+async function assertProblemLink(db: Tx, ticketId: number, problemId: number) {
+  if (problemId === ticketId) throw badRequest('A ticket cannot be its own problem ticket', { fields: { problemTicketId: 'Choose another ticket' } });
+  const [problem] = await db.select({ problemTicketId: s.tickets.problemTicketId }).from(s.tickets).where(eq(s.tickets.id, problemId));
+  if (!problem) throw badRequest('The problem ticket does not exist', { fields: { problemTicketId: 'Unknown ticket' } });
+  if (problem.problemTicketId) throw badRequest('That ticket is itself an incident of another problem; link to that problem instead', { fields: { problemTicketId: 'Choose the main problem ticket' } });
+  const [child] = await db.select({ id: s.tickets.id }).from(s.tickets).where(eq(s.tickets.problemTicketId, ticketId)).limit(1);
+  if (child) throw badRequest('This ticket is a problem with incidents of its own and cannot become an incident', { fields: { problemTicketId: 'This ticket has incidents' } });
+}
+
 export async function ticketRoutes(app: FastifyInstance) {
   await app.register(ticketLinkRoutes);
+  await app.register(ticketChargeRoutes);
+  await app.register(ticketHistoryRoutes);
   app.get('/tickets', { config: { perm: 'tickets.read' } }, async (req) => listTickets(app, req, req.query as Record<string, unknown>));
 
   /**
@@ -420,7 +443,31 @@ export async function ticketRoutes(app: FastifyInstance) {
       .where(eq(s.ticketWatchers.ticketId, id));
     const { slaWarningMinutes } = await getSystemSettings(app.db);
     const links = await ticketLinks(app.db, id);
+    const [problem] = t.problemTicketId
+      ? await app.db
+          .select({ id: s.tickets.id, ticketNumber: s.tickets.ticketNumber, title: s.tickets.title, statusName: s.ticketStatuses.name, statusColor: s.ticketStatuses.color })
+          .from(s.tickets)
+          .innerJoin(s.ticketStatuses, eq(s.ticketStatuses.id, s.tickets.statusId))
+          .where(eq(s.tickets.id, t.problemTicketId))
+      : [];
+    const incidents = await app.db
+      .select({
+        id: s.tickets.id,
+        ticketNumber: s.tickets.ticketNumber,
+        title: s.tickets.title,
+        companyName: s.companies.name,
+        statusName: s.ticketStatuses.name,
+        statusColor: s.ticketStatuses.color,
+        statusCategory: s.ticketStatuses.category,
+      })
+      .from(s.tickets)
+      .innerJoin(s.ticketStatuses, eq(s.ticketStatuses.id, s.tickets.statusId))
+      .innerJoin(s.companies, eq(s.companies.id, s.tickets.companyId))
+      .where(eq(s.tickets.problemTicketId, id))
+      .orderBy(desc(s.tickets.createdAt));
     return {
+      problem: problem ?? null,
+      incidents,
       ...t,
       ...names,
       ...links,
@@ -521,6 +568,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     const patch = Object.fromEntries(Object.entries(input).filter(([k]) => k in body));
     const me = currentUser(req);
     const result = await app.db.transaction(async (tx) => {
+      if (patch.problemTicketId) await assertProblemLink(tx, id, Number(patch.problemTicketId));
       const r = await updateTicket({ db: tx, userId: me.id }, id, patch);
       if (r.changed.length) await audit(tx, req, { action: 'update', entityType: 'ticket', entityId: id, summary: r.ticket.ticketNumber, changes: { fields: r.changed } });
       return r;

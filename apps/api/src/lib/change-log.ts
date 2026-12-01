@@ -102,6 +102,9 @@ const LABELS: Record<string, (db: Tx, id: number) => Promise<string | undefined>
   configurationItemId: async (db, id) =>
     (await db.select({ n: sql<string>`${s.configurationItems.ciNumber} || ' ' || ${s.configurationItems.name}` }).from(s.configurationItems).where(eq(s.configurationItems.id, id)))[0]?.n,
 };
+for (const k of ['problemTicketId', 'mergedIntoId']) {
+  LABELS[k] = async (db, id) => (await db.select({ n: sql<string>`${s.tickets.ticketNumber} || ' ' || ${s.tickets.title}` }).from(s.tickets).where(eq(s.tickets.id, id)))[0]?.n;
+}
 for (const k of ['contactId', 'primaryContactId', 'billingContactId']) {
   LABELS[k] = async (db, id) =>
     (await db.select({ n: sql<string>`${s.contacts.firstName} || ' ' || ${s.contacts.lastName}` }).from(s.contacts).where(eq(s.contacts.id, id)))[0]?.n;
